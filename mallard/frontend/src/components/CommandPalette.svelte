@@ -5,6 +5,7 @@
     Archive,
     ArrowRight,
     CalendarClock,
+    ScrollText,
     Command,
     Cpu,
     FileText,
@@ -537,6 +538,17 @@
         action: () => {
           close();
           navigate('/mallard/settings/access');
+        }
+      });
+      items.push({
+        id: 'audit',
+        title: 'Open Audit log',
+        subtitle: 'Recorded actor, target, time and result entries',
+        group: 'Preferences',
+        icon: ScrollText,
+        action: () => {
+          close();
+          navigate('/mallard/settings/audit');
         }
       });
     }

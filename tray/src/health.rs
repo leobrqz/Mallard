@@ -83,6 +83,19 @@ pub fn game_status_phrase(summary: &KnownSummary) -> String {
     if summary.stopped == summary.total {
         return format!("All {} stopped", summary.total);
     }
+    if summary.running == 0 {
+        let mut parts = Vec::new();
+        if summary.crashed > 0 {
+            parts.push(format!("{} crashed", summary.crashed));
+        }
+        if summary.unknown > 0 {
+            parts.push(format!("{} unknown", summary.unknown));
+        }
+        if summary.stopped > 0 {
+            parts.push(format!("{} stopped", summary.stopped));
+        }
+        return parts.join(", ");
+    }
     let mut parts = vec![format!("{} of {} running", summary.running, summary.total)];
     if summary.crashed > 0 {
         parts.push(format!("{} crashed", summary.crashed));
@@ -452,13 +465,13 @@ mod tests {
             server("b", "Creative", ServerStatus::Crashed, Some(PlayerInfo { online: Some(0), max: None, names: vec![] })),
         ];
         let s = summarize_known(&stopped);
-        assert_eq!(game_status_phrase(&s), "1 crashed");
+        assert_eq!(game_status_phrase(&s), "1 crashed, 1 stopped");
         assert_eq!(
             game_menu_line(&snapshot(
                 PanelState::Online { version: None },
                 GameState::Known(stopped)
             )),
-            "Game: 1 crashed — 0 online"
+            "Game: 1 crashed, 1 stopped — 0 online"
         );
     }
 

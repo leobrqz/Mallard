@@ -24,18 +24,16 @@ import com.mallard.bridge.core.CompletionLine;
 import com.mallard.bridge.core.RawCommand;
 import com.mallard.bridge.core.SuggestRequest;
 import com.mallard.bridge.core.Suggestion;
-import com.mallard.bridge.core.TextSanitizer;
+import com.mallard.bridge.core.SuggestionFilter;
 import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandMap;
 import org.bukkit.plugin.Plugin;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -57,7 +55,6 @@ import java.util.logging.Level;
  */
 public final class BukkitCompletionSource implements BridgeCompletionSource {
     public static final int MAX_SUGGESTIONS = 40;
-    private static final int MAX_INSPECTED_COMPLETIONS = 200;
 
     private final Plugin plugin;
     private final long tabCompleteTimeoutMs;
@@ -163,7 +160,7 @@ public final class BukkitCompletionSource implements BridgeCompletionSource {
         String prefix = parsed.partial();
         args.add(prefix);
         List<String> raw = completeOnMainThread(label, args);
-        return filterCompletions(raw, prefix, label);
+        return SuggestionFilter.completions(raw, prefix, label, MAX_SUGGESTIONS);
     }
 
     private List<String> completeOnMainThread(String label, List<String> args) {
@@ -220,39 +217,5 @@ public final class BukkitCompletionSource implements BridgeCompletionSource {
         }
         List<String> completed = command.tabComplete(Bukkit.getConsoleSender(), label, args.toArray(new String[0]));
         return completed == null ? List.of() : new ArrayList<>(completed);
-    }
-
-    private static List<Suggestion> filterCompletions(List<String> raw, String prefix, String label) {
-        if (raw == null || raw.isEmpty()) {
-            return List.of();
-        }
-        String lowerPrefix = prefix.toLowerCase(Locale.ROOT);
-        String detail = TextSanitizer.singleLine("Completion for /" + label, 200);
-        List<Suggestion> out = new ArrayList<>();
-        Set<String> seen = new HashSet<>();
-        int inspected = 0;
-        for (String item : raw) {
-            if (item == null) {
-                continue;
-            }
-            if (++inspected > MAX_INSPECTED_COMPLETIONS) {
-                break;
-            }
-            String value = TextSanitizer.suggestionValue(item, 128);
-            if (value == null) {
-                continue;
-            }
-            if (!lowerPrefix.isEmpty() && !value.toLowerCase(Locale.ROOT).startsWith(lowerPrefix)) {
-                continue;
-            }
-            if (!seen.add(value.toLowerCase(Locale.ROOT))) {
-                continue;
-            }
-            out.add(new Suggestion(value, detail));
-            if (out.size() >= MAX_SUGGESTIONS) {
-                break;
-            }
-        }
-        return out;
     }
 }

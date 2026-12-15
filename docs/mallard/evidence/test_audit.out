@@ -1,0 +1,10 @@
+PASS Audit page lists real Crafty audit entries :: 120
+PASS Audit table includes actor, target, action and source IP
+PASS Audit search finds Mallard actions (files/backups/access/webhooks) :: 120
+PASS Target filter panel excludes server entries :: {'Panel'}
+PASS Actor filter narrows to selected actor :: {'viewer'}
+PASS mobile Audit no page horizontal overflow :: {'sw': 390, 'iw': 390}
+PASS Non-superuser sees denied state on Audit page
+PASS no page errors in audit test
+
+TOTAL 8 PASS 8 FAIL 0

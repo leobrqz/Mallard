@@ -303,6 +303,16 @@ export interface AccessRole {
   servers: { server_id: string; server_name: string; permissions: string }[];
 }
 
+export interface AuditEntry {
+  level?: string;
+  time?: string;
+  log_msg?: string;
+  user_name?: string;
+  user_id?: number | string | null;
+  server_id?: string | null;
+  source_ip?: string | null;
+}
+
 export interface AccessData {
   users: AccessUser[];
   roles: AccessRole[];
