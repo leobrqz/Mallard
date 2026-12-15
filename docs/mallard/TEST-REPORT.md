@@ -23,6 +23,7 @@ Date: 2026-12-15 (local Windows 11). Upstream baseline: Crafty Controller `v4.11
 | Preserved OpenMetrics endpoints | `python test_metrics.py` | panel/host/server metrics 200 with real values; viewer host 403; viewer server 200 — `evidence/metrics.out` |
 | Files / Host / Settings & integrations | `python test_files_host_settings.py` | **30 / 30 passed** — raw output `evidence/test_files_host_settings.out` |
 | Schedules create/edit/toggle/run/delete | `python test_schedules.py` | **23 / 23 passed** — raw output `evidence/test_schedules.out` |
+| Config page read/save/permission/mobile | `python test_config.py` | **8 / 8 passed** — raw output `evidence/test_config.out` |
 | Initial measurements | `python bench.py` | `evidence/benchmark.json` |
 
 Test scripts as executed are archived in `evidence/scripts/` (`test_full.py`, `test_lifecycle.py`, `bench.py`). They read the disposable profile's generated admin password from its `app/config/default-creds.txt`; no real credentials are stored in them.
@@ -51,9 +52,9 @@ Raw data: `evidence/benchmark.json`.
 | Measurement | Observed | Notes |
 | --- | --- | --- |
 | Upstream fresh-profile startup to "Crafty has fully started" | ~9 s (10:11:14 → 10:11:23 in baseline log) | warm restart ~7 s (10:38:00 → 10:38:07) |
-| Login page load (goto networkidle) | **703.2 ms** | headless Chrome, local HTTPS |
-| Login submit → Overview usable (timeline rendered) | **853.8 ms** | includes first live on-demand stats ping (psutil CPU sample ~0.5 s) on cache miss; cached polls are faster |
-| Console local autocomplete input event → painted dropdown (2 rAF) | **p50 33.2 ms / p95 34.1 ms** (29 query states) | includes two ~16.7 ms headless animation frames; under the 50 ms indexed target on this machine; indicative only, not a warmed-network benchmark |
+| Login page load (goto networkidle) | **693.1 ms** | headless Chrome, local HTTPS |
+| Login submit → Overview usable (timeline rendered) | **892.5 ms** | includes first live on-demand stats ping (psutil CPU sample ~0.5 s) on cache miss; cached polls are faster |
+| Console local autocomplete input event → painted dropdown (2 rAF) | **p50 33.5 ms / p95 34.5 ms** (29 query states) | includes two ~16.7 ms headless animation frames; under the 50 ms indexed target on this machine; indicative only, not a warmed-network benchmark |
 | API `/api/v3/mallard/me` | p50 8.6 ms / p95 9.4 ms | 25 local requests |
 | API Overview 1h (history + logs + host + live stats cache) | p50 83.9 ms / p95 86.0 ms | Crafty history SQLite + host stats + log tail; live ping cache 3.5 s |
 | API Console context | p50 14.4 ms / p95 15.3 ms | catalog + initial logs + stats |
@@ -62,7 +63,7 @@ Raw data: `evidence/benchmark.json`.
 | Paper 1.21.4 Java process memory | **~847 MB RSS** | separate from panel process |
 | Host at measurement | CPU ~5–8% (6 cores), RAM ~55–57% (18.3 / 31.9 GB) | Crafty host sample |
 | Backend real backup measurement | 236.7 MB archive created in ~9–10 s; restore + UI re-start verified | disposable flat world + Paper libraries/jar included in server directory |
-| Frontend build | initial JS 275.1 KB (gzip 88.2 KB), CSS 107.5 KB (gzip 19.8 KB), lazy ECharts chunk 482.8 KB (gzip 162.2 KB) + tiny chart wrappers, whole dist **1156.1 KB** with local font subsets | final production build; ECharts loads only on Overview/Performance |
+| Frontend build | initial JS 286.9 KB (gzip ~91 KB), CSS 111.6 KB (gzip ~20 KB), lazy ECharts chunk 482.8 KB (gzip 162.2 KB) + tiny chart wrappers, whole dist **1172.0 KB** with local font subsets | final production build; ECharts loads only on Overview/Performance |
 
 **Comparable baseline caveat:** a rigorous before/after of the unmodified Crafty legacy UI (idle CPU, peak memory, legacy page weight, long-history rendering and backup workload) was not captured in this slice; the startup timings above and the current backend/process/API figures are the initial comparable numbers for the next stage. Publish observed results separately from the spec targets.
 
@@ -103,6 +104,8 @@ All under `C:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\docs\mallard\evid
 - `73-settings-dark.png` / `74-settings-light.png` — Settings: theme, account, permissions matrix, OpenMetrics endpoints, bridge/Plan/spark status
 - `75-mobile-files-dark.png` / `76-mobile-settings-dark.png` — phone Files and Settings
 - `80-schedules-empty-dark.png` / `81-schedule-form-dark.png` / `82-schedules-list-dark.png` / `83-mobile-schedules-dark.png` — Schedules empty state, create/edit modal, real task list, phone view
+- `90-config-dark.png` / `91-mobile-config-dark.png` — Config page desktop and phone (real server fields, dirty/save flow via Crafty API)
+- **Config (8/8):** viewer PATCH rejected 403; admin page loaded real name/jar/launch command/log paths; autostart delay 10→12 saved via PATCH and persisted in Crafty API, then restored to 10; unsaved banner; mobile no overflow; no page errors.
 
 ## Limits observed / not covered
 
