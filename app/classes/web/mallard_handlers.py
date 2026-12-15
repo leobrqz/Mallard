@@ -390,6 +390,13 @@ class MallardApiHandler(BaseApiHandler):
                     }
                 )
             files.sort(key=lambda f: (f["modified_at"] or "", f["name"]), reverse=True)
+            raw_excluded = cfg_dict.get("excluded_dirs")
+            if isinstance(raw_excluded, list):
+                excluded_list = [str(x) for x in raw_excluded if str(x).strip()]
+            elif isinstance(raw_excluded, str) and raw_excluded.strip():
+                excluded_list = [x.strip() for x in raw_excluded.split(",") if x.strip()]
+            else:
+                excluded_list = []
             records.append(
                 {
                     "id": backup_id,
@@ -404,7 +411,7 @@ class MallardApiHandler(BaseApiHandler):
                     "message": str(status.get("message") or ""),
                     "before": str(cfg_dict.get("before") or ""),
                     "after": str(cfg_dict.get("after") or ""),
-                    "excluded_dirs": cfg_dict.get("excluded_dirs") if isinstance(cfg_dict.get("excluded_dirs"), list) else [],
+                    "excluded_dirs": excluded_list,
                     "files": files,
                 }
             )
@@ -861,6 +868,82 @@ class MallardActionHandler(MallardApiHandler):
 
 
 class MallardBackupsHandler(MallardApiHandler):
+    def post(self, server_id: str):
+        auth_data = self.authenticate_user()
+        if not auth_data:
+            return
+        if not self._require_server(auth_data, server_id):
+            return
+        perms = self._server_perms(auth_data, server_id)
+        if not perms.get("backup"):
+            return self.finish_json(
+                403,
+                {
+                    "status": "error",
+                    "error": "NOT_AUTHORIZED",
+                    "error_data": self.helper.translation.translate(
+                        "validators", "insufficientPerms", auth_data[4]["lang"]
+                    ),
+                },
+            )
+        try:
+            payload = orjson.loads(self.request.body or b"{}")
+        except Exception:
+            payload = None
+        fields, err = MallardBackupCreateMixin._validated_backup_policy_fields(self, payload)
+        if fields is None:
+            return self.finish_json(
+                400, {"status": "error", "error": "INVALID_BACKUP_POLICY", "error_data": err}
+            )
+        try:
+            existing = self._backup_records(server_id)
+        except Exception:
+            existing = []
+        if any(
+            str(r.get("name") or "").strip().lower() == fields["backup_name"].lower()
+            for r in existing
+        ):
+            return self.finish_json(
+                409,
+                {
+                    "status": "error",
+                    "error": "BACKUP_NAME_EXISTS",
+                    "error_data": "A backup policy with that name already exists for this server",
+                },
+            )
+        data = dict(fields)
+        data["server_id"] = server_id
+        data["backup_location"] = os.path.join(self.helper.backup_path, server_id)
+        try:
+            backup_id = str(self.controller.management.add_backup_config(data))
+        except Exception as exc:
+            logger.warning("Mallard backup policy create failed: %s", exc)
+            return self.finish_json(
+                500,
+                {
+                    "status": "error",
+                    "error": "CREATE_FAILED",
+                    "error_data": "Crafty could not create the backup policy",
+                },
+            )
+        self.controller.management.add_to_audit_log(
+            auth_data[4]["user_id"],
+            f"Created backup policy '{fields['backup_name']}' ({fields['backup_type']}) via Mallard",
+            server_id=server_id,
+            source_ip=self.get_remote_ip(),
+        )
+        self.finish_json(
+            200,
+            {
+                "status": "ok",
+                "data": {
+                    "created": backup_id,
+                    "id": backup_id,
+                    "policies": self._backup_records(server_id),
+                },
+            },
+        )
+
     def get(self, server_id: str):
         auth_data = self.authenticate_user()
         if not auth_data:
@@ -898,6 +981,149 @@ class MallardBackupsHandler(MallardApiHandler):
                 },
             },
         )
+
+
+class MallardBackupCreateMixin(MallardApiHandler):
+    def _validated_backup_policy_fields(self, payload) -> tuple[dict | None, str]:
+        if not isinstance(payload, dict):
+            return None, "Request body must be a JSON object"
+        allowed = {
+            "backup_name",
+            "max_backups",
+            "compress",
+            "shutdown",
+            "before",
+            "after",
+            "backup_type",
+            "excluded_dirs",
+        }
+        unknown = sorted(set(payload.keys()) - allowed)
+        if unknown:
+            return None, f"Unknown field(s): {', '.join(unknown)}"
+        name = payload.get("backup_name")
+        if not isinstance(name, str):
+            return None, "Backup policy name is required"
+        name = name.strip()
+        if not (3 <= len(name) <= 64):
+            return None, "Backup policy name must be 3-64 characters"
+        if any(ord(ch) < 32 for ch in name):
+            return None, "Backup policy name cannot contain control characters"
+        backup_type = payload.get("backup_type", "zip_vault")
+        if backup_type not in ("zip_vault", "snapshot"):
+            return None, "Backup type must be zip_vault or snapshot"
+        max_backups = payload.get("max_backups", 0)
+        if isinstance(max_backups, bool) or not isinstance(max_backups, int):
+            return None, "Max backups must be a whole number"
+        if max_backups < 0 or max_backups > 10000:
+            return None, "Max backups must be between 0 and 10000"
+        compress = payload.get("compress", False)
+        shutdown = payload.get("shutdown", False)
+        if not isinstance(compress, bool) or not isinstance(shutdown, bool):
+            return None, "Compress and shutdown must be true or false"
+        before = payload.get("before", "")
+        after = payload.get("after", "")
+        if not isinstance(before, str) or not isinstance(after, str):
+            return None, "Before/after commands must be text"
+        if len(before) > 512 or len(after) > 512:
+            return None, "Before/after commands must be at most 512 characters"
+        for label, value in (("before", before), ("after", after)):
+            value = value.strip()
+            if any(ord(ch) < 32 for ch in value):
+                return None, f"{label.capitalize()} command must be a single line"
+        excluded = payload.get("excluded_dirs", [])
+        if not isinstance(excluded, list) or len(excluded) > 30:
+            return None, "Excluded directories must be a list of at most 30 paths"
+        clean_excluded: list[str] = []
+        for item in excluded:
+            if not isinstance(item, str) or not item.strip() or len(item) > 128:
+                return None, "Each excluded directory must be a path up to 128 characters"
+            entry = item.strip().replace("\\", "/")
+            if any(ord(ch) < 32 for ch in entry):
+                return None, "Excluded directories cannot contain control characters"
+            if entry.startswith("/") or re.match(r"^[A-Za-z]:", entry):
+                return None, "Excluded directories must be relative to the server directory"
+            parts = [p for p in entry.split("/") if p]
+            if ".." in parts:
+                return None, "Excluded directories cannot contain '..'"
+            if entry not in clean_excluded:
+                clean_excluded.append(entry)
+        return (
+            {
+                "backup_name": name,
+                "backup_type": backup_type,
+                "max_backups": max_backups,
+                "compress": compress,
+                "shutdown": shutdown,
+                "before": before.strip(),
+                "after": after.strip(),
+                "excluded_dirs": clean_excluded,
+            },
+            "",
+        )
+
+
+class MallardBackupPolicyHandler(MallardBackupCreateMixin):
+    def delete(self, server_id: str, backup_id: str):
+        auth_data = self.authenticate_user()
+        if not auth_data:
+            return
+        if not self._require_server(auth_data, server_id):
+            return
+        perms = self._server_perms(auth_data, server_id)
+        if not perms.get("backup"):
+            return self.finish_json(
+                403,
+                {
+                    "status": "error",
+                    "error": "NOT_AUTHORIZED",
+                    "error_data": self.helper.translation.translate(
+                        "validators", "insufficientPerms", auth_data[4]["lang"]
+                    ),
+                },
+            )
+        record = next(
+            (r for r in self._backup_records(server_id) if r["id"] == backup_id), None
+        )
+        if record is None:
+            return self.finish_json(
+                404,
+                {
+                    "status": "error",
+                    "error": "BACKUP_POLICY_NOT_FOUND",
+                    "error_data": "Backup policy not found for this server",
+                },
+            )
+        if record.get("default"):
+            return self.finish_json(
+                405,
+                {
+                    "status": "error",
+                    "error": "DEFAULT_POLICY",
+                    "error_data": "The default backup policy cannot be deleted; edit it instead.",
+                },
+            )
+        svr = self.controller.servers.get_server_obj_optional(server_id)
+        if svr is not None:
+            try:
+                if svr.check_backup_by_id(backup_id):
+                    return self.finish_json(
+                        409,
+                        {
+                            "status": "error",
+                            "error": "BACKUP_IN_PROGRESS",
+                            "error_data": "A backup is running for this policy; wait for it to finish before deleting.",
+                        },
+                    )
+            except Exception:
+                pass
+        self.controller.management.add_to_audit_log(
+            auth_data[4]["user_id"],
+            f"Deleted backup policy '{record['name']}' ({backup_id}) via Mallard",
+            server_id=server_id,
+            source_ip=self.get_remote_ip(),
+        )
+        self.controller.management.delete_backup_config(backup_id)
+        self.finish_json(200, {"status": "ok", "data": {"deleted": backup_id}})
 
 
 class MallardBackupRunHandler(MallardApiHandler):
@@ -2889,6 +3115,11 @@ def mallard_handlers(handler_args):
         (
             r"/api/v3/mallard/servers/([a-z0-9-]+)/backups/?",
             MallardBackupsHandler,
+            handler_args,
+        ),
+        (
+            r"/api/v3/mallard/servers/([a-z0-9-]+)/backups/([a-z0-9-]+)/?",
+            MallardBackupPolicyHandler,
             handler_args,
         ),
         (

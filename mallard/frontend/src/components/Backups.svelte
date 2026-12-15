@@ -12,10 +12,12 @@
     LoaderCircle,
     LockKeyhole,
     Pencil,
+    Plus,
     RefreshCw,
     RotateCcw,
     Save,
     ShieldAlert,
+    Trash2,
     X
   } from '@lucide/svelte';
   import { api, apiV2, ApiError } from '../lib/api';
@@ -235,6 +237,99 @@
       policySaving = false;
     }
   }
+
+  let createModal = $state(false);
+  let createSaving = $state(false);
+  let createError = $state('');
+  let createForm = $state({
+    backup_name: '',
+    backup_type: 'zip_vault',
+    max_backups: 0,
+    compress: false,
+    shutdown: false,
+    before: '',
+    after: '',
+    excluded_dirs: ''
+  });
+
+  function openCreateModal() {
+    createForm = {
+      backup_name: '',
+      backup_type: 'zip_vault',
+      max_backups: 0,
+      compress: false,
+      shutdown: false,
+      before: '',
+      after: '',
+      excluded_dirs: ''
+    };
+    createError = '';
+    createModal = true;
+  }
+
+  function closeCreateModal() {
+    if (!createSaving) createModal = false;
+  }
+
+  async function saveCreatePolicy(e: SubmitEvent) {
+    e.preventDefault();
+    if (createSaving) return;
+    createError = '';
+    if (createForm.backup_name.trim().length < 3) {
+      createError = 'Backup policy name must be at least 3 characters.';
+      return;
+    }
+    if (!Number.isInteger(Number(createForm.max_backups)) || Number(createForm.max_backups) < 0) {
+      createError = 'Max backups must be zero (keep all) or a positive whole number.';
+      return;
+    }
+    const excluded = createForm.excluded_dirs
+      .split(',')
+      .map((part) => part.trim())
+      .filter(Boolean);
+    createSaving = true;
+    try {
+      await api(`/servers/${serverId}/backups`, {
+        method: 'POST',
+        body: JSON.stringify({
+          backup_name: createForm.backup_name.trim(),
+          backup_type: createForm.backup_type,
+          max_backups: Number(createForm.max_backups),
+          compress: createForm.compress,
+          shutdown: createForm.shutdown,
+          before: createForm.before.trim(),
+          after: createForm.after.trim(),
+          excluded_dirs: excluded
+        })
+      });
+      toast(`Created backup policy ${createForm.backup_name.trim()}`, 'success');
+      createModal = false;
+      await load(true);
+      onRefresh();
+    } catch (err) {
+      createError = err instanceof ApiError ? err.message : 'Could not create backup policy';
+    } finally {
+      createSaving = false;
+    }
+  }
+
+  function removePolicy(policy: BackupPolicy) {
+    if (runningPolicy !== null || restoring !== null || policy.default) return;
+    requestConfirm({
+      title: `Delete backup policy ${policy.name}?`,
+      body: 'The policy is removed from Crafty and any schedule task linked to this policy is removed too. Existing archive files stay on disk; this cannot be undone from Mallard.',
+      target: displayName,
+      detail: `${policy.name} · ${policy.files.length} archive${policy.files.length === 1 ? '' : 's'} · ${policy.type === 'snapshot' ? 'Snapshot vault' : 'Zip archive'}`,
+      confirmLabel: 'Delete policy',
+      tone: 'danger',
+      onConfirm: async () => {
+        await api(`/servers/${serverId}/backups/${policy.id}`, { method: 'DELETE' });
+        toast(`Deleted backup policy ${policy.name}`, 'success');
+        await load(true);
+        onRefresh();
+      }
+    });
+  }
 </script>
 
 <svelte:head><title>{displayName} · Backups · Mallard</title></svelte:head>
@@ -254,6 +349,9 @@
       </div>
       <div class="head-actions">
         <button class="icon-btn" onclick={() => load(true)} aria-label="Refresh backups" title="Refresh"><RefreshCw size={15} class={loading ? 'spin' : ''} /></button>
+        <button class="btn btn-primary" onclick={openCreateModal} disabled={!data?.permissions.backup || runningPolicy !== null || restoring !== null} title="Create a backup policy">
+          <Plus size={12} /> New policy
+        </button>
         <button class="btn" onclick={() => window.location.assign(`/panel/server_backup?id=${serverId}`)}>
           Legacy backup settings <ExternalLink size={12} />
         </button>
@@ -292,8 +390,11 @@
         <div class="state">
           <Archive size={20} />
           <h2>No backup policies configured</h2>
-          <p>Create a policy in the preserved Crafty backup settings, then return here to run, download and restore archives.</p>
-          <button class="btn btn-primary" onclick={() => window.location.assign(`/panel/server_backup?id=${serverId}`)}>Open Crafty backup settings</button>
+          <p>Create a backup policy to define retention, compression and optional before/after console commands. Crafty will store archives under its backup directory.</p>
+          <div class="state-actions">
+            <button class="btn btn-primary" onclick={openCreateModal}><Plus size={13} /> Create backup policy</button>
+            <button class="btn" onclick={() => window.location.assign(`/panel/server_backup?id=${serverId}`)}>Open Crafty backup settings</button>
+          </div>
         </div>
       {:else}
         {#each data.policies as policy (policy.id)}
@@ -318,6 +419,11 @@
                 <button class="btn" onclick={() => openPolicyEdit(policy)} disabled={runningPolicy !== null || restoring !== null || !data?.permissions.backup} title="Edit backup policy">
                   <Pencil size={13} /> Edit policy
                 </button>
+                {#if !policy.default}
+                  <button class="btn btn-danger" onclick={() => removePolicy(policy)} disabled={runningPolicy !== null || restoring !== null || !data?.permissions.backup} title="Delete backup policy">
+                    <Trash2 size={13} /> Delete
+                  </button>
+                {/if}
                 <button
                   class="btn btn-primary"
                   onclick={() => runBackup(policy)}
@@ -403,11 +509,46 @@
         <div class="check-row"><input type="checkbox" bind:checked={policyForm.shutdown} disabled={policySaving} /><span><strong>Stop server during backup</strong><small>Crafty stops the server before archiving and restarts it afterwards if it was running.</small></span></div>
         <label class="field"><span>Before backup command (optional)</span><input type="text" class="mono" maxlength="512" bind:value={policyForm.before} placeholder="say Backup starting" disabled={policySaving} spellcheck="false" /><small>Single Crafty console command sent 5 seconds before the backup starts.</small></label>
         <label class="field"><span>After backup command (optional)</span><input type="text" class="mono" maxlength="512" bind:value={policyForm.after} placeholder="say Backup complete" disabled={policySaving} spellcheck="false" /></label>
-        <p class="hint"><Info size={12} /> Backup location and archive type are preserved from the existing policy. Deleting policies remains in the preserved Crafty backup settings.</p>
+        <p class="hint"><Info size={12} /> Backup location and archive type are preserved from the existing policy. Non-default policies can be deleted from the policy actions; the default policy can only be edited.</p>
         {#if policyError}<div class="form-error" role="alert"><AlertTriangle size={13} /><span>{policyError}</span></div>{/if}
         <div class="modal-actions">
           <button type="button" class="btn" onclick={closePolicyModal} disabled={policySaving}>Cancel</button>
           <button type="submit" class="btn btn-primary" disabled={policySaving}>{#if policySaving}<LoaderCircle size={13} class="spin" /> Saving…{:else}<Save size={13} /> Save policy{/if}</button>
+        </div>
+      </form>
+    </div>
+  </div>
+{/if}
+
+{#if createModal}
+  <div class="modal-overlay animate-fade" role="presentation" onmousedown={(e) => { if (e.target === e.currentTarget) closeCreateModal(); }}>
+    <div class="modal animate-pop" role="dialog" aria-modal="true" aria-labelledby="create-policy-title">
+      <div class="modal-head">
+        <div><h2 id="create-policy-title">New backup policy</h2><p>{displayName} · stored by Crafty's backup engine</p></div>
+        <button class="icon-btn" onclick={closeCreateModal} disabled={createSaving} aria-label="Close"><X size={16} /></button>
+      </div>
+      <form class="modal-body" onsubmit={saveCreatePolicy}>
+        <label class="field"><span>Policy name</span><input type="text" maxlength="64" bind:value={createForm.backup_name} placeholder="Nightly world" disabled={createSaving} /></label>
+        <div class="field-row">
+          <label class="field"><span>Max backups (0 = keep all)</span><input type="number" min="0" max="10000" bind:value={createForm.max_backups} disabled={createSaving} /></label>
+          <label class="field">
+            <span>Archive type</span>
+            <select bind:value={createForm.backup_type} disabled={createSaving}>
+              <option value="zip_vault">Zip archive</option>
+              <option value="snapshot">Snapshot vault</option>
+            </select>
+          </label>
+        </div>
+        <div class="check-row"><input type="checkbox" bind:checked={createForm.compress} disabled={createSaving} /><span><strong>Compress archive</strong><small>Use Crafty's compressed backup writing.</small></span></div>
+        <div class="check-row"><input type="checkbox" bind:checked={createForm.shutdown} disabled={createSaving} /><span><strong>Stop server during backup</strong><small>Crafty stops the server before archiving and restarts it afterwards if it was running.</small></span></div>
+        <label class="field"><span>Before backup command (optional)</span><input type="text" class="mono" maxlength="512" bind:value={createForm.before} placeholder="say Backup starting" disabled={createSaving} spellcheck="false" /><small>Single Crafty console command sent 5 seconds before the backup starts.</small></label>
+        <label class="field"><span>After backup command (optional)</span><input type="text" class="mono" maxlength="512" bind:value={createForm.after} placeholder="say Backup complete" disabled={createSaving} spellcheck="false" /></label>
+        <label class="field"><span>Excluded server-relative directories (optional)</span><input type="text" class="mono" maxlength="1024" bind:value={createForm.excluded_dirs} placeholder="cache, logs" disabled={createSaving} spellcheck="false" autocomplete="off" /><small>Comma-separated paths relative to the server directory. Absolute paths and <code>..</code> are rejected.</small></label>
+        <p class="hint"><Info size={12} /> The policy is stored under Crafty's configured backup directory for this server. Crafty runs retention after each backup and removes older archives beyond the max count.</p>
+        {#if createError}<div class="form-error" role="alert"><AlertTriangle size={13} /><span>{createError}</span></div>{/if}
+        <div class="modal-actions">
+          <button type="button" class="btn" onclick={closeCreateModal} disabled={createSaving}>Cancel</button>
+          <button type="submit" class="btn btn-primary" disabled={createSaving}>{#if createSaving}<LoaderCircle size={13} class="spin" /> Creating…{:else}<Plus size={13} /> Create policy{/if}</button>
         </div>
       </form>
     </div>
@@ -465,9 +606,11 @@
   .modal-head p { margin: 2px 0 0; color: var(--muted); font-size: 11.5px; }
   .modal-body { padding: 14px 16px 16px; display: grid; gap: 12px; }
   .field { display: grid; gap: 5px; font-size: 12px; font-weight: 560; color: var(--text-soft); }
-  .field input { width: 100%; height: 34px; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 6px; color: var(--text); padding: 0 9px; font-size: 12.5px; outline: none; }
-  .field input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-  .field input:disabled { opacity: 0.6; }
+  .field input, .field select { width: 100%; height: 34px; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 6px; color: var(--text); padding: 0 9px; font-size: 12.5px; outline: none; }
+  .field input:focus, .field select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .field input:disabled, .field select:disabled { opacity: 0.6; }
+  .field code { font-family: var(--font-mono); font-size: 10px; }
+  .state-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 7px; }
   .field small { color: var(--faint); font-size: 10.5px; font-weight: 450; line-height: 1.4; }
   .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .check-row { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; color: var(--text-soft); }

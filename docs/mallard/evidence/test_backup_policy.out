@@ -1,4 +1,19 @@
 PASS viewer backup policy PATCH rejected 403 :: 403
+PASS viewer backup policy create rejected 403 :: 403
+PASS unauth backup policy create rejected 403 :: 403
+PASS default policy delete rejected 405 :: (405, '{"status":"error","error":"DEFAULT_POLICY","error_data":"The default backup policy cannot be deleted')
+PASS short policy name rejected 400 :: (400, '{"status":"error","error":"INVALID_BACKUP_POLICY","error_data":"Backup policy name must be 3-64 characters"}')
+PASS unknown backup type rejected 400 :: (400, '{"status":"error","error":"INVALID_BACKUP_POLICY","error_data":"Backup type must be zip_vault or snapshot"}')
+PASS negative max_backups rejected 400 :: (400, '{"status":"error","error":"INVALID_BACKUP_POLICY","error_data":"Max backups must be between 0 and 10000"}')
+PASS boolean max_backups rejected 400 :: (400, '{"status":"error","error":"INVALID_BACKUP_POLICY","error_data":"Max backups must be a whole number"}')
+PASS multiline before command rejected 400 :: (400, '{"status":"error","error":"INVALID_BACKUP_POLICY","error_data":"Before command must be a single line"}')
+PASS traversal excluded dir rejected 400 :: (400, '{"status":"error","error":"INVALID_BACKUP_POLICY","error_data":"Excluded directories cannot contain \'..\'"}')
+PASS absolute excluded dir rejected 400 :: (400, '{"status":"error","error":"INVALID_BACKUP_POLICY","error_data":"Excluded directories must be relative to the server dire')
+PASS unknown field rejected 400 :: (400, '{"status":"error","error":"INVALID_BACKUP_POLICY","error_data":"Unknown field(s): bogus"}')
+PASS admin creates backup policy via API :: (200, '{"status":"ok","data":{"created":"a04602d7-9381-4c51-8907-3f4cab1a4291","id":"a04602d7-9381-4c51-8907-3f4cab1a4291","policies":[{"id":"eb5758e7-05fa-4')
+PASS created policy persisted with real fields and defaults :: {'id': 'a04602d7-9381-4c51-8907-3f4cab1a4291', 'name': 'Mallard Test Policy API', 'type': 'zip_vault', 'enabled': True, 'default': False, 'compress': True, 'shutdown': False, 'max_backups': 4, 'status': 'Standby', 'message': '', 'before': 'say before', 'after': 'say after', 'excluded_dirs': ['cache', 'logs/tmp'], 'files': []}
+PASS duplicate policy name rejected 409 :: (409, '{"status":"error","error":"BACKUP_NAME_EXISTS","error_data":"A backup policy with that name already ')
+PASS admin deletes non-default policy via API :: (200, '{"status":"ok","data":{"deleted":"a04602d7-9381-4c51-8907-3f4cab1a4291"}}')
 PASS Edit policy modal loads real policy name and limits :: Edit backup policy
 
 Survival · stored by Crafty's backup engine
@@ -9,6 +24,17 @@ Type
 Compress ar
 PASS Backup policy save persists max_backups and before command :: {'max_backups': 3, 'before': 'say policy-before', 'backup_name': 'Default Backup'}
 PASS Backup policy restored original values :: {'max_backups': 0, 'before': ''}
+PASS Default policy has no Delete action
+PASS UI creates non-default backup policy persisted :: {'id': '1dfd7d98-a124-4855-a799-954a347cf39a', 'name': 'Mallard Test Policy UI', 'type': 'zip_vault', 'enabled': True, 'default': False, 'compress': True, 'shutdown': False, 'max_backups': 2, 'status': 'Standby', 'message': '', 'before': 'say ui-before', 'after': '', 'excluded_dirs': ['cache', 'logs/tmp'], 'files': []}
+PASS New policy appears with Delete action in UI
+PASS Delete policy confirmation names policy and warns :: Delete backup policy Mallard Test Policy UI?
+
+Target · Survival
+
+The policy is removed from Crafty and any schedule task linked to this policy is removed too. Existing archive files stay on disk; this
+PASS UI deletes policy from UI and DB
+PASS Create policy inline error appears
+PASS mobile Backups no horizontal overflow :: {'sw': 390, 'iw': 390}
 PASS no page errors in backup policy test
 
-TOTAL 5 PASS 5 FAIL 0
+TOTAL 27 PASS 27 FAIL 0
