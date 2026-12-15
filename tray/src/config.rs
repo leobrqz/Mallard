@@ -45,10 +45,7 @@ impl fmt::Debug for Config {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Config")
             .field("url", &self.url.as_str())
-            .field(
-                "api_token",
-                &self.api_token.as_ref().map(|_| "<redacted>"),
-            )
+            .field("api_token", &self.api_token.as_ref().map(|_| "<redacted>"))
             .field("allow_invalid_certs", &self.allow_invalid_certs)
             .field("poll_interval_seconds", &self.poll_interval_seconds)
             .finish()
@@ -322,13 +319,15 @@ mod tests {
 
     #[test]
     fn env_overrides_file_values() {
-        let cfg = Config::from_json_str(r#"{"url": "https://file.example:8443", "api_token": "file-token"}"#)
-            .unwrap()
-            .apply_env_overrides(env(&[
-                ("MALLARD_URL", "http://127.0.0.1:8080/panel"),
-                ("MALLARD_API_TOKEN", "env-token"),
-            ]))
-            .unwrap();
+        let cfg = Config::from_json_str(
+            r#"{"url": "https://file.example:8443", "api_token": "file-token"}"#,
+        )
+        .unwrap()
+        .apply_env_overrides(env(&[
+            ("MALLARD_URL", "http://127.0.0.1:8080/panel"),
+            ("MALLARD_API_TOKEN", "env-token"),
+        ]))
+        .unwrap();
         assert_eq!(cfg.url.as_str(), "http://127.0.0.1:8080/panel/");
         assert_eq!(cfg.api_token.as_deref(), Some("env-token"));
     }
@@ -364,7 +363,10 @@ mod tests {
             "not a url",
             "",
         ] {
-            assert!(parse_base_url(bad).is_err(), "expected rejection for {bad:?}");
+            assert!(
+                parse_base_url(bad).is_err(),
+                "expected rejection for {bad:?}"
+            );
         }
     }
 
@@ -375,7 +377,9 @@ mod tests {
             "http://127.0.0.1:8443/"
         );
         assert_eq!(
-            parse_base_url("http://127.0.0.1:8443/prefix").unwrap().as_path(),
+            parse_base_url("http://127.0.0.1:8443/prefix")
+                .unwrap()
+                .path(),
             "/prefix/"
         );
     }
@@ -416,13 +420,12 @@ mod tests {
         .unwrap();
         assert_eq!(
             with_appdata,
-            PathBuf::from(r"C:\Users\duck\AppData\Roaming").join("Mallard").join("tray.json")
+            PathBuf::from(r"C:\Users\duck\AppData\Roaming")
+                .join("Mallard")
+                .join("tray.json")
         );
-        let with_profile = resolve_config_path_from(
-            None,
-            Some(OsStr::new(r"C:\Users\duck")),
-        )
-        .unwrap();
+        let with_profile =
+            resolve_config_path_from(None, Some(OsStr::new(r"C:\Users\duck"))).unwrap();
         assert_eq!(
             with_profile,
             PathBuf::from(r"C:\Users\duck")
@@ -441,7 +444,8 @@ mod tests {
             "mallard-tray-definitely-missing-{}.json",
             std::process::id()
         ));
-        let cfg = load_config_from_path(&missing, env(&[("MALLARD_API_TOKEN", "from-env")])).unwrap();
+        let cfg =
+            load_config_from_path(&missing, env(&[("MALLARD_API_TOKEN", "from-env")])).unwrap();
         assert_eq!(cfg.url.as_str(), "https://127.0.0.1:8443/");
         assert_eq!(cfg.api_token.as_deref(), Some("from-env"));
     }
@@ -457,7 +461,8 @@ mod tests {
             r#"{"url":"http://127.0.0.1:9999","api_token":"file-token","poll_interval_seconds":7}"#,
         )
         .unwrap();
-        let cfg = load_config_from_path(&path, env(&[("MALLARD_URL", "https://127.0.0.1:9443")])).unwrap();
+        let cfg = load_config_from_path(&path, env(&[("MALLARD_URL", "https://127.0.0.1:9443")]))
+            .unwrap();
         let _ = fs::remove_file(&path);
         assert_eq!(cfg.url.as_str(), "https://127.0.0.1:9443/");
         assert_eq!(cfg.api_token.as_deref(), Some("file-token"));

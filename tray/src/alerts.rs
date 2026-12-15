@@ -5,9 +5,12 @@
 //! endpoint, so the tray does not invent one. "Recent alerts" combines:
 //! 1. active conditions derived from the latest real API snapshot, and
 //! 2. status transitions actually observed by this tray process while running.
+//!
 //! Events live in memory only and are never presented as persisted history.
 
-use crate::model::{GameState, GameUnknown, HealthSnapshot, PanelState, ServerSnapshot, ServerStatus};
+use crate::model::{
+    GameState, GameUnknown, HealthSnapshot, PanelState, ServerSnapshot, ServerStatus,
+};
 use crate::util::{format_age, shorten};
 use std::collections::{HashMap, VecDeque};
 
@@ -263,10 +266,7 @@ fn game_issue(game: &GameState) -> Option<(Severity, String)> {
     }
 }
 
-fn server_transition(
-    old: &ServerSnapshot,
-    new: &ServerSnapshot,
-) -> Option<(Severity, String)> {
+fn server_transition(old: &ServerSnapshot, new: &ServerSnapshot) -> Option<(Severity, String)> {
     use ServerStatus::*;
     let name = shorten(&new.name, 48);
     match (&old.status, &new.status) {
@@ -326,7 +326,11 @@ pub fn alerts_dialog_text(
                     active.len()
                 ));
                 for alert in &active {
-                    out.push_str(&format!("  [{}] {}\n", alert.severity.label(), alert.message));
+                    out.push_str(&format!(
+                        "  [{}] {}\n",
+                        alert.severity.label(),
+                        alert.message
+                    ));
                 }
                 out.push('\n');
             }
@@ -414,7 +418,9 @@ mod tests {
         let alerts = active_alerts(&unreachable);
         assert_eq!(alerts.len(), 1);
         assert_eq!(alerts[0].severity, Severity::Critical);
-        assert!(alerts[0].message.starts_with("Panel unreachable: connection failed: refused"));
+        assert!(alerts[0]
+            .message
+            .starts_with("Panel unreachable: connection failed: refused"));
 
         let no_token = snap(
             online("4.11.1"),
@@ -443,7 +449,9 @@ mod tests {
             100,
         );
         let alerts = active_alerts(&failed);
-        assert!(alerts[0].message.contains("Server list request failed (HTTP 500)"));
+        assert!(alerts[0]
+            .message
+            .contains("Server list request failed (HTTP 500)"));
 
         let mixed = snap(
             online("4.11.1"),
@@ -479,8 +487,12 @@ mod tests {
         assert_eq!(alerts[0].severity, Severity::Critical);
         assert!(alerts[0].message.contains("'Crashed' crashed"));
         assert!(alerts[1].message.contains("'Offline' is stopped"));
-        assert!(alerts[2].message.contains("'Mystery' status unknown: HTTP 500"));
-        assert!(alerts[3].message.contains("'Laggy' player count unavailable"));
+        assert!(alerts[2]
+            .message
+            .contains("'Mystery' status unknown: HTTP 500"));
+        assert!(alerts[3]
+            .message
+            .contains("'Laggy' player count unavailable"));
     }
 
     #[test]
@@ -504,9 +516,8 @@ mod tests {
     #[test]
     fn panel_outage_and_recovery_are_logged_once() {
         let mut tracker = AlertTracker::new(10);
-        let healthy_game = || {
-            GameState::Known(vec![srv("a", "Survival", ServerStatus::Running, Some(1))])
-        };
+        let healthy_game =
+            || GameState::Known(vec![srv("a", "Survival", ServerStatus::Running, Some(1))]);
         tracker.observe(&snap(online("4.11.1"), healthy_game(), 100));
         let down = snap(
             PanelState::Unreachable {
@@ -521,7 +532,9 @@ mod tests {
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].severity, Severity::Critical);
         assert_eq!(events[0].at_secs, 130);
-        assert!(events[0].message.contains("Panel became unreachable: timed out"));
+        assert!(events[0]
+            .message
+            .contains("Panel became unreachable: timed out"));
 
         // Still down: no duplicate event.
         assert!(tracker.observe(&down).is_empty());
@@ -571,11 +584,7 @@ mod tests {
     fn server_transitions_are_logged() {
         let mut tracker = AlertTracker::new(10);
         let s1 = || srv("a", "Survival", ServerStatus::Running, Some(2));
-        tracker.observe(&snap(
-            online("4.11.1"),
-            GameState::Known(vec![s1()]),
-            100,
-        ));
+        tracker.observe(&snap(online("4.11.1"), GameState::Known(vec![s1()]), 100));
 
         // Running -> Stopped
         let events = tracker.observe(&snap(
@@ -588,11 +597,7 @@ mod tests {
         assert_eq!(events[0].message, "Server 'Survival' stopped");
 
         // Stopped -> Running
-        let events = tracker.observe(&snap(
-            online("4.11.1"),
-            GameState::Known(vec![s1()]),
-            120,
-        ));
+        let events = tracker.observe(&snap(online("4.11.1"), GameState::Known(vec![s1()]), 120));
         assert_eq!(events[0].severity, Severity::Info);
         assert_eq!(events[0].message, "Server 'Survival' started");
 
@@ -606,11 +611,7 @@ mod tests {
         assert_eq!(events[0].message, "Server 'Survival' crashed");
 
         // Crashed -> Running
-        let events = tracker.observe(&snap(
-            online("4.11.1"),
-            GameState::Known(vec![s1()]),
-            140,
-        ));
+        let events = tracker.observe(&snap(online("4.11.1"), GameState::Known(vec![s1()]), 140));
         assert_eq!(events[0].message, "Server 'Survival' restarted");
 
         // Running -> Unknown
@@ -627,7 +628,9 @@ mod tests {
             150,
         ));
         assert_eq!(events[0].severity, Severity::Warning);
-        assert!(events[0].message.contains("Lost live status for 'Survival': HTTP 500"));
+        assert!(events[0]
+            .message
+            .contains("Lost live status for 'Survival': HTTP 500"));
 
         // Unknown -> Unknown with a different reason: no noisy repeat.
         let events = tracker.observe(&snap(
@@ -669,8 +672,9 @@ mod tests {
         }
         let events = tracker.events();
         assert_eq!(events.len(), 2);
-        assert!(events[0].message.ends_with("started"));
-        assert!(events[1].message.ends_with("stopped"));
+        // Oldest ("started" at t=110) was dropped; the two newest remain.
+        assert!(events[0].message.ends_with("stopped"));
+        assert!(events[1].message.ends_with("started"));
     }
 
     #[test]
@@ -696,9 +700,16 @@ mod tests {
         assert!(text.contains("Active alerts from the latest check (1):"));
         assert!(text.contains("[CRITICAL] Server 'Survival' crashed (last reported state"));
         assert!(text.contains("Recent events observed by the tray (2):"));
-        let crashed_pos = text.find("[1m ago] [CRITICAL] Server 'Survival' crashed").unwrap();
-        let stopped_pos = text.find("[2m ago] [WARNING] Server 'Survival' stopped").unwrap();
-        assert!(crashed_pos < stopped_pos, "newest event should appear first");
+        let crashed_pos = text
+            .find("[1m ago] [CRITICAL] Server 'Survival' crashed")
+            .unwrap();
+        let stopped_pos = text
+            .find("[2m ago] [WARNING] Server 'Survival' stopped")
+            .unwrap();
+        assert!(
+            crashed_pos < stopped_pos,
+            "newest event should appear first"
+        );
         assert!(text.contains("live only in this tray session"));
     }
 

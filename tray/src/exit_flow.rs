@@ -42,14 +42,10 @@ const EXIT_NOTE: &str = "Exiting closes only the Mallard tray icon. The Mallard 
 fn active_server_line(server: &ServerSnapshot) -> String {
     let name = shorten(&server.name, 64);
     match &server.status {
-        ServerStatus::Running => format!(
-            "  • {name} — running — {}",
-            server_players_text(server)
-        ),
-        ServerStatus::Unknown { reason } => format!(
-            "  • {name} — status unknown — {}",
-            shorten(reason, 160)
-        ),
+        ServerStatus::Running => format!("  • {name} — running — {}", server_players_text(server)),
+        ServerStatus::Unknown { reason } => {
+            format!("  • {name} — status unknown — {}", shorten(reason, 160))
+        }
         // Only Running and Unknown statuses are passed here.
         other => format!("  • {name} — {}", other.label()),
     }
@@ -73,6 +69,19 @@ fn unknown_reason_line(unknown: &GameUnknown) -> String {
             shorten(reason, 160)
         ),
     }
+}
+
+/// Exit decision when no health check has completed yet. The tray cannot rule
+/// out active servers, so Exit still asks for confirmation and says why.
+pub fn build_pending_exit_decision() -> ExitDecision {
+    ExitDecision::Confirm(ExitConfirmation {
+        title: EXIT_TITLE.to_string(),
+        body: format!(
+            "Mallard Tray — Exit confirmation\n\nMallard Tray cannot verify which game servers are active:\n  • No health check has completed yet — server states and player counts are unknown.\n\n{}\n\nExit Mallard Tray?",
+            EXIT_NOTE
+        ),
+        lists_servers: false,
+    })
 }
 
 /// Decide whether Exit needs confirmation and build the dialog text.
@@ -157,18 +166,47 @@ mod tests {
     }
 
     #[test]
+    fn pending_first_check_requires_confirmation_and_admits_unknown() {
+        let ExitDecision::Confirm(confirm) = build_pending_exit_decision() else {
+            panic!("expected confirmation");
+        };
+        assert_eq!(confirm.title, "Exit Mallard Tray?");
+        assert!(!confirm.lists_servers);
+        assert!(confirm.body.contains("No health check has completed yet"));
+        assert!(confirm.body.contains("player counts are unknown"));
+        assert!(confirm.body.contains("neither does exiting this tray"));
+        assert!(!confirm.body.contains("0 players"));
+    }
+
+    #[test]
     fn all_servers_stopped_or_crashed_needs_no_confirmation() {
         let snap = snapshot(GameState::Known(vec![
-            server("a", "Survival", ServerStatus::Stopped, players(Some(0), None, &[])),
-            server("b", "Creative", ServerStatus::Crashed, players(Some(0), None, &[])),
+            server(
+                "a",
+                "Survival",
+                ServerStatus::Stopped,
+                players(Some(0), None, &[]),
+            ),
+            server(
+                "b",
+                "Creative",
+                ServerStatus::Crashed,
+                players(Some(0), None, &[]),
+            ),
         ]));
-        assert_eq!(build_exit_decision(&snap), ExitDecision::NoConfirmationNeeded);
+        assert_eq!(
+            build_exit_decision(&snap),
+            ExitDecision::NoConfirmationNeeded
+        );
     }
 
     #[test]
     fn no_servers_needs_no_confirmation() {
         let snap = snapshot(GameState::NoServers);
-        assert_eq!(build_exit_decision(&snap), ExitDecision::NoConfirmationNeeded);
+        assert_eq!(
+            build_exit_decision(&snap),
+            ExitDecision::NoConfirmationNeeded
+        );
     }
 
     #[test]
@@ -186,33 +224,51 @@ mod tests {
                 ServerStatus::Running,
                 players(Some(0), Some(10), &[]),
             ),
-            server("c", "Lobby", ServerStatus::Stopped, players(Some(0), None, &[])),
+            server(
+                "c",
+                "Lobby",
+                ServerStatus::Stopped,
+                players(Some(0), None, &[]),
+            ),
         ]));
         let ExitDecision::Confirm(confirm) = build_exit_decision(&snap) else {
             panic!("expected confirmation");
         };
         assert_eq!(confirm.title, "Exit Mallard Tray?");
         assert!(confirm.lists_servers);
-        assert!(confirm.body.contains("• Survival — running — 2/20 players online (reported: Alex, Steve)"));
-        assert!(confirm.body.contains("• Creative — running — 0/10 players online"));
+        assert!(confirm
+            .body
+            .contains("• Survival — running — 2/20 players online (reported: Alex, Steve)"));
+        assert!(confirm
+            .body
+            .contains("• Creative — running — 0/10 players online"));
         // Stopped servers are not active and must not be listed as affected.
         assert!(!confirm.body.contains("Lobby"));
         assert!(confirm.body.contains("keep running"));
-        assert!(confirm.body.contains("Closing a browser tab never stops Paper"));
+        assert!(confirm
+            .body
+            .contains("Closing a browser tab never stops Paper"));
         assert!(confirm.body.ends_with("Exit Mallard Tray?"));
     }
 
     #[test]
     fn unknown_player_count_is_explicit_never_zero() {
         let snap = snapshot(GameState::Known(vec![
-            server("a", "Survival", ServerStatus::Running, players(None, None, &[])),
+            server(
+                "a",
+                "Survival",
+                ServerStatus::Running,
+                players(None, None, &[]),
+            ),
             server("b", "Creative", ServerStatus::Running, None),
         ]));
         let ExitDecision::Confirm(confirm) = build_exit_decision(&snap) else {
             panic!("expected confirmation");
         };
         assert!(confirm.body.contains("Survival — running — count unknown"));
-        assert!(confirm.body.contains("Creative — running — unknown (no player data reported)"));
+        assert!(confirm
+            .body
+            .contains("Creative — running — unknown (no player data reported)"));
         assert!(!confirm.body.contains("0 players"));
         assert!(!confirm.body.contains("0/"));
     }
@@ -238,8 +294,12 @@ mod tests {
         let ExitDecision::Confirm(confirm) = build_exit_decision(&snap) else {
             panic!("expected confirmation");
         };
-        assert!(confirm.body.contains("Survival — running — 1/20 players online (reported: Alex)"));
-        assert!(confirm.body.contains("Mystery — status unknown — stats request failed (HTTP 500)"));
+        assert!(confirm
+            .body
+            .contains("Survival — running — 1/20 players online (reported: Alex)"));
+        assert!(confirm
+            .body
+            .contains("Mystery — status unknown — stats request failed (HTTP 500)"));
     }
 
     #[test]
@@ -256,7 +316,9 @@ mod tests {
             panic!("expected confirmation");
         };
         assert!(confirm.lists_servers);
-        assert!(confirm.body.contains("Mystery — status unknown — no statistics reported yet"));
+        assert!(confirm
+            .body
+            .contains("Mystery — status unknown — no statistics reported yet"));
     }
 
     #[test]
@@ -266,13 +328,17 @@ mod tests {
             panic!("expected confirmation");
         };
         assert!(!confirm.lists_servers);
-        assert!(confirm.body.contains("cannot verify which game servers are active"));
+        assert!(confirm
+            .body
+            .contains("cannot verify which game servers are active"));
         assert!(confirm.body.contains("API token required"));
         assert!(confirm.body.contains("player counts are unknown"));
         assert!(confirm.body.contains("keep running"));
         assert!(!confirm.body.contains("• Survival"));
 
-        let rejected = snapshot(GameState::Unknown(GameUnknown::TokenRejected { status: 403 }));
+        let rejected = snapshot(GameState::Unknown(GameUnknown::TokenRejected {
+            status: 403,
+        }));
         let ExitDecision::Confirm(confirm) = build_exit_decision(&rejected) else {
             panic!("expected confirmation");
         };
@@ -292,8 +358,12 @@ mod tests {
             panic!("expected confirmation");
         };
         assert!(!confirm.lists_servers);
-        assert!(confirm.body.contains("Panel unreachable — connection failed: refused"));
-        assert!(confirm.body.contains("game server health and player counts are unknown"));
+        assert!(confirm
+            .body
+            .contains("Panel unreachable — connection failed: refused"));
+        assert!(confirm
+            .body
+            .contains("game server health and player counts are unknown"));
         assert!(!confirm.body.contains("0 players"));
         assert!(!confirm.body.contains("stopped"));
     }
@@ -306,7 +376,9 @@ mod tests {
         let ExitDecision::Confirm(confirm) = build_exit_decision(&snap) else {
             panic!("expected confirmation");
         };
-        assert!(confirm.body.contains("Server list unavailable — server list request failed (HTTP 500)"));
+        assert!(confirm
+            .body
+            .contains("Server list unavailable — server list request failed (HTTP 500)"));
     }
 
     #[test]
@@ -328,7 +400,11 @@ mod tests {
         let ExitDecision::Confirm(confirm) = build_exit_decision(&snap) else {
             panic!("expected confirmation");
         };
-        assert!(confirm.body.contains("Survival — running — 2 players online"));
-        assert!(confirm.body.contains("count unknown (reported players: Alex)"));
+        assert!(confirm
+            .body
+            .contains("Survival — running — 2 players online"));
+        assert!(confirm
+            .body
+            .contains("count unknown (reported players: Alex)"));
     }
 }

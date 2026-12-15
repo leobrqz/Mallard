@@ -68,7 +68,7 @@ pub fn escape_menu_label(s: &str) -> String {
             c => out.push(c),
         }
     }
-    out
+    out.trim().to_string()
 }
 
 /// Copy a string into a fixed NUL-terminated UTF-16 buffer as used by Win32
@@ -126,13 +126,18 @@ mod tests {
         assert_eq!(truncate_chars("hello", 4), "hel…");
         assert_eq!(truncate_chars("hello", 1), "…");
         assert_eq!(truncate_chars("hello", 0), "");
-        // Multi-byte characters count as one char each.
-        assert_eq!(truncate_chars("Mallard 🦆🦆🦆", 9), "Mallard 🦆…");
+        // Multi-byte characters count as one char each: 8 chars ("Mallard "),
+        // one duck and the ellipsis fit in 10 chars.
+        assert_eq!(truncate_chars("Mallard 🦆🦆🦆", 10), "Mallard 🦆…");
+        assert_eq!(truncate_chars("Mallard 🦆🦆🦆", 9), "Mallard …");
     }
 
     #[test]
     fn shorten_collapses_whitespace() {
-        assert_eq!(shorten("connection\n failed:\t refused  ", 40), "connection failed: refused");
+        assert_eq!(
+            shorten("connection\n failed:\t refused  ", 40),
+            "connection failed: refused"
+        );
         assert_eq!(shorten("abcdefghij", 5), "abcd…");
     }
 
@@ -150,7 +155,10 @@ mod tests {
 
     #[test]
     fn menu_label_escaping() {
-        assert_eq!(escape_menu_label("R&D Lab\tSurvival\n"), "R&&D Lab Survival");
+        assert_eq!(
+            escape_menu_label("R&D Lab\tSurvival\n"),
+            "R&&D Lab Survival"
+        );
         assert_eq!(escape_menu_label("Survival"), "Survival");
     }
 

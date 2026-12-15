@@ -52,7 +52,9 @@ impl TrayModel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{GameState, GameUnknown, PanelState, PlayerInfo, ServerSnapshot, ServerStatus};
+    use crate::model::{
+        GameState, GameUnknown, PanelState, PlayerInfo, ServerSnapshot, ServerStatus,
+    };
 
     fn snapshot(panel: PanelState, game: GameState, at: u64) -> HealthSnapshot {
         HealthSnapshot {

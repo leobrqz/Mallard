@@ -133,7 +133,10 @@ pub fn parse_stats_response(body: &str) -> Result<Option<ParsedStats>, String> {
         .get("running")
         .and_then(Value::as_bool)
         .ok_or_else(|| "stats response did not include a boolean running flag".to_string())?;
-    let crashed = data.get("crashed").and_then(Value::as_bool).unwrap_or(false);
+    let crashed = data
+        .get("crashed")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let int_ping_results = data.get("int_ping_results").and_then(Value::as_bool);
 
     let (names, nested_online, nested_max) = parse_players_value(data.get("players"));
@@ -372,10 +375,8 @@ mod tests {
     #[test]
     fn panel_root_ok_with_and_without_version() {
         assert_eq!(
-            parse_panel_response(
-                r#"{"status":"ok","data":{"version":"4.11.1","message":"docs"}}"#
-            )
-            .unwrap(),
+            parse_panel_response(r#"{"status":"ok","data":{"version":"4.11.1","message":"docs"}}"#)
+                .unwrap(),
             Some("4.11.1".to_string())
         );
         assert_eq!(
@@ -402,7 +403,12 @@ mod tests {
         assert_eq!(rows[0].name, "Survival");
         assert_eq!(rows[1].name, "Unnamed server");
         assert_eq!(rows[2].id, "42");
-        assert_eq!(parse_servers_response(r#"{"status":"ok","data":[]}"#).unwrap().len(), 0);
+        assert_eq!(
+            parse_servers_response(r#"{"status":"ok","data":[]}"#)
+                .unwrap()
+                .len(),
+            0
+        );
         assert!(parse_servers_response(r#"{"status":"ok","data":{}}"#).is_err());
         assert!(parse_servers_response(r#"{"status":"ok","data":[{"server_name":"x"}]}"#).is_err());
     }
@@ -521,11 +527,10 @@ mod tests {
         assert_eq!(snap.status, ServerStatus::Crashed);
         assert_eq!(snap.players.unwrap().online, Some(0));
 
-        let stopped = parse_stats_response(
-            r#"{"status":"ok","data":{"running":false,"crashed":false}}"#,
-        )
-        .unwrap()
-        .unwrap();
+        let stopped =
+            parse_stats_response(r#"{"status":"ok","data":{"running":false,"crashed":false}}"#)
+                .unwrap()
+                .unwrap();
         let snap = build_server_snapshot(&row(), Ok(Some(stopped)));
         assert_eq!(snap.status, ServerStatus::Stopped);
     }

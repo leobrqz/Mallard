@@ -1,0 +1,38 @@
+Config: C:\Users\Conta\AppData\Local\Temp\mallard-107\trayappdata\Mallard\tray.json
+URL: https://127.0.0.1:8443/
+Poll interval: 10s
+TLS certificate verification: disabled (allow_invalid_certs=true)
+API token: configured (hidden)
+
+Mallard Tray — Server status
+
+Panel: Online (4.11.1)
+URL: https://127.0.0.1:8443/
+API token: configured (hidden)
+Last checked: just now
+
+Game: Running — 0 players online
+Servers monitored: 1 server (1 running, 0 stopped, 0 crashed, 0 unknown)
+
+• Survival — Running
+    Players: 0/10 players online
+    version Paper 1.21.4 · world Survival · last sample 2026-12-15T15:14:16.310620
+
+--- Recent alerts ---
+Mallard Tray — Recent alerts
+
+Active alerts from the latest check: None.
+
+Recent events observed by the tray: None since the tray started.
+
+Alerts are derived locally from real Mallard API responses and live only in this tray session; the backend has no alerts feed yet.
+
+--- Exit confirmation ---
+Mallard Tray — Exit confirmation
+
+These game servers are running or their state cannot be confirmed:
+  • Survival — running — 0/10 players online
+
+Exiting closes only the Mallard tray icon. The Mallard panel and its game servers keep running; connected players are not disconnected. Closing a browser tab never stops Paper, and neither does exiting this tray.
+
+Exit Mallard Tray?

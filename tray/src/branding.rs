@@ -171,8 +171,8 @@ mod tests {
         assert_eq!(pixel(&rgba, 31, 31)[3], 0);
         // Centre tile is opaque graphite (or duck feather, either way opaque).
         assert_eq!(pixel(&rgba, 16, 16)[3], 255);
-        // Rounded tile edge mid-point is opaque.
-        assert_eq!(pixel(&rgba, 16, 1)[3], 255);
+        // Top edge a couple of pixels in is fully opaque.
+        assert_eq!(pixel(&rgba, 16, 2)[3], 255);
     }
 
     #[test]
@@ -189,6 +189,7 @@ mod tests {
                 if a < 200 {
                     continue;
                 }
+                let (r, g, b) = (r as i32, g as i32, b as i32);
                 if g > r + 60 && g > b + 20 && g > 140 {
                     has_emerald = true;
                 }

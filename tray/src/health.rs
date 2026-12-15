@@ -191,10 +191,7 @@ pub fn server_players_text(server: &ServerSnapshot) -> String {
             if names.is_empty() {
                 "count unknown (server ping did not report players)".to_string()
             } else {
-                format!(
-                    "count unknown (reported players: {})",
-                    format_names(names)
-                )
+                format!("count unknown (reported players: {})", format_names(names))
             }
         }
         Some(PlayerInfo {
@@ -335,7 +332,12 @@ mod tests {
     use super::*;
     use crate::model::GameUnknown;
 
-    fn server(id: &str, name: &str, status: ServerStatus, players: Option<PlayerInfo>) -> ServerSnapshot {
+    fn server(
+        id: &str,
+        name: &str,
+        status: ServerStatus,
+        players: Option<PlayerInfo>,
+    ) -> ServerSnapshot {
         ServerSnapshot {
             id: id.to_string(),
             name: name.to_string(),
@@ -347,7 +349,13 @@ mod tests {
         }
     }
 
-    fn running(id: &str, name: &str, online: Option<u32>, max: Option<u32>, names: &[&str]) -> ServerSnapshot {
+    fn running(
+        id: &str,
+        name: &str,
+        online: Option<u32>,
+        max: Option<u32>,
+        names: &[&str],
+    ) -> ServerSnapshot {
         server(
             id,
             name,
@@ -391,7 +399,13 @@ mod tests {
     #[test]
     fn summarises_mixed_known_servers() {
         let servers = vec![
-            running("a", "Survival", Some(3), Some(20), &["Alex", "Steve", "Kai"]),
+            running(
+                "a",
+                "Survival",
+                Some(3),
+                Some(20),
+                &["Alex", "Steve", "Kai"],
+            ),
             server(
                 "b",
                 "Creative",
@@ -462,7 +476,16 @@ mod tests {
                     names: vec![],
                 }),
             ),
-            server("b", "Creative", ServerStatus::Crashed, Some(PlayerInfo { online: Some(0), max: None, names: vec![] })),
+            server(
+                "b",
+                "Creative",
+                ServerStatus::Crashed,
+                Some(PlayerInfo {
+                    online: Some(0),
+                    max: None,
+                    names: vec![],
+                }),
+            ),
         ];
         let s = summarize_known(&stopped);
         assert_eq!(game_status_phrase(&s), "1 crashed, 1 stopped");
@@ -558,7 +581,9 @@ mod tests {
         assert!(text.contains("Game: 1 of 3 running, 1 crashed — 2 players online"));
         assert!(text.contains("• Survival — Running"));
         assert!(text.contains("Players: 2/20 players online (reported: Alex, Steve)"));
-        assert!(text.contains("version Paper 1.21.4 · world world · last sample 2026-12-15T14:03:22"));
+        assert!(
+            text.contains("version Paper 1.21.4 · world world · last sample 2026-12-15T14:03:22")
+        );
         assert!(text.contains("• Creative — Stopped"));
         assert!(text.contains("• Test — Crashed"));
     }
@@ -573,10 +598,7 @@ mod tests {
 
     #[test]
     fn no_servers_and_rejected_token_texts() {
-        let no_servers = snapshot(
-            PanelState::Online { version: None },
-            GameState::NoServers,
-        );
+        let no_servers = snapshot(PanelState::Online { version: None }, GameState::NoServers);
         assert_eq!(game_menu_line(&no_servers), "Game: No servers configured");
         let text = status_dialog_text(&no_servers, "http://127.0.0.1:8080/", true, 1_000);
         assert!(text.contains("reports no game servers"));
