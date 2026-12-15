@@ -23,6 +23,7 @@ from pathlib import Path
 import orjson
 import tornado.web
 from croniter import croniter
+from urllib.parse import urlparse
 
 from app.classes.helpers.helpers import Helpers
 from app.classes.mallard.bridge import get_bridge_provider
@@ -31,6 +32,7 @@ from app.classes.models.server_permissions import EnumPermissionsServer
 from app.classes.shared.server import SERVER_DETAIL_URL, ServerOutBuf
 from app.classes.web.base_api_handler import BaseApiHandler
 from app.classes.web.base_handler import BaseHandler
+from app.classes.web.webhooks.webhook_factory import WebhookFactory
 from app.classes.web.websocket_handler import WebSocketHandler
 from app.classes.shared.websocket_manager import WebSocketManager
 
@@ -1687,6 +1689,225 @@ class MallardIntegrationsHandler(MallardApiHandler):
         )
 
 
+class MallardWebhooksMixin(MallardApiHandler):
+    COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+    def _webhooks_auth(self, server_id: str):
+        auth_data = self.authenticate_user()
+        if not auth_data:
+            return None
+        if not self._require_server(auth_data, server_id):
+            return None
+        perms = self._server_perms(auth_data, server_id)
+        if not perms.get("config"):
+            self.finish_json(
+                403,
+                {
+                    "status": "error",
+                    "error": "NOT_AUTHORIZED",
+                    "error_data": self.helper.translation.translate(
+                        "validators", "insufficientPerms", auth_data[4]["lang"]
+                    ),
+                },
+            )
+            return None
+        return auth_data
+
+    def _mask_webhook_url(self, url: str) -> str:
+        try:
+            parsed = urlparse(url)
+            host = parsed.hostname or ""
+            if parsed.port:
+                host = f"{host}:{parsed.port}"
+            tail = "/…" if (parsed.path or parsed.query) else ""
+            return f"{parsed.scheme}://{host}{tail}"
+        except Exception:
+            return "configured"
+
+    def _webhook_record(self, model) -> dict:
+        triggers = [t.strip() for t in (model.trigger or "").split(",") if t.strip()]
+        return {
+            "id": int(model.id),
+            "name": model.name or "Webhook",
+            "webhook_type": model.webhook_type or "Discord",
+            "url_masked": self._mask_webhook_url(model.url or ""),
+            "has_url": bool(model.url),
+            "bot_name": model.bot_name or "Crafty Controller",
+            "triggers": triggers,
+            "body": model.body or "",
+            "color": model.color or "#005cd1",
+            "enabled": bool(model.enabled),
+        }
+
+    def _find_webhook(self, server_id: str, webhook_id: str):
+        try:
+            for model in self.controller.management.get_webhooks_by_server(server_id, True):
+                if str(model.id) == str(webhook_id):
+                    return model
+        except Exception:
+            return None
+        return None
+
+    def _validated_webhook_fields(self, payload: dict, partial: bool = False) -> tuple[dict | None, str]:
+        if not isinstance(payload, dict):
+            return None, "Request body must be JSON"
+        providers = WebhookFactory.get_supported_providers()
+        events = list(WebhookFactory.get_monitored_events().keys())
+        out: dict = {}
+        if "name" in payload or not partial:
+            name = payload.get("name")
+            if not isinstance(name, str) or not (1 <= len(name.strip()) <= 64):
+                return None, "Webhook name must be 1-64 characters"
+            out["name"] = name.strip()
+        if "webhook_type" in payload or not partial:
+            provider = payload.get("webhook_type")
+            if provider not in providers:
+                return None, f"Provider must be one of: {', '.join(providers)}"
+            out["webhook_type"] = provider
+        if "url" in payload and payload.get("url") not in (None, ""):
+            url = payload.get("url")
+            if not isinstance(url, str) or len(url) > 2048:
+                return None, "Webhook URL is invalid"
+            parsed = urlparse(url.strip())
+            if parsed.scheme not in ("http", "https") or not parsed.netloc:
+                return None, "Webhook URL must start with http:// or https://"
+            out["url"] = url.strip()
+        elif not partial:
+            return None, "Webhook URL is required"
+        if "bot_name" in payload or not partial:
+            bot = payload.get("bot_name", "Mallard")
+            if not isinstance(bot, str) or not (1 <= len(bot.strip()) <= 64):
+                return None, "Bot name must be 1-64 characters"
+            out["bot_name"] = bot.strip()
+        if "trigger" in payload or "triggers" in payload or not partial:
+            triggers = payload.get("triggers", payload.get("trigger"))
+            if not isinstance(triggers, list) or not triggers:
+                return None, "Select at least one trigger event"
+            clean = []
+            for item in triggers[:20]:
+                if item not in events:
+                    return None, "Unknown trigger event"
+                if item not in clean:
+                    clean.append(item)
+            out["trigger"] = ",".join(clean)
+        if "body" in payload or not partial:
+            body = payload.get("body", "")
+            if not isinstance(body, str) or len(body) > 4000:
+                return None, "Body template must be text up to 4000 characters"
+            out["body"] = body
+        if "color" in payload or not partial:
+            color = payload.get("color") or "#005cd1"
+            if not isinstance(color, str) or not self.COLOR_RE.match(color):
+                return None, "Color must be a hex value like #10b981"
+            out["color"] = color
+        if "enabled" in payload or not partial:
+            out["enabled"] = bool(payload.get("enabled", True))
+        if not partial and len(out) < 7:
+            return None, "Missing webhook fields"
+        return out, ""
+
+
+class MallardWebhooksHandler(MallardWebhooksMixin):
+    def get(self, server_id: str):
+        auth_data = self._webhooks_auth(server_id)
+        if auth_data is None:
+            return
+        try:
+            server = self._server_data(auth_data, server_id)
+        except KeyError:
+            return self.finish_json(404, {"status": "error", "error": "SERVER_NOT_FOUND", "error_data": "Server not found"})
+        webhooks = [
+            self._webhook_record(w)
+            for w in self.controller.management.get_webhooks_by_server(server_id, True)
+        ]
+        webhooks.sort(key=lambda w: w["id"])
+        self.finish_json(
+            200,
+            {
+                "status": "ok",
+                "data": {
+                    "server": self._server_row(auth_data, server, with_perms=False),
+                    "permissions": self._server_perms(auth_data, server_id),
+                    "webhooks": webhooks,
+                    "providers": WebhookFactory.get_supported_providers(),
+                    "events": [
+                        {"id": key, "variables": value.get("variables", [])}
+                        for key, value in WebhookFactory.get_monitored_events().items()
+                    ],
+                },
+            },
+        )
+
+    def post(self, server_id: str):
+        auth_data = self._webhooks_auth(server_id)
+        if auth_data is None:
+            return
+        try:
+            payload = orjson.loads(self.request.body or b"{}")
+        except Exception:
+            payload = None
+        fields, err = self._validated_webhook_fields(payload, partial=False)
+        if fields is None:
+            return self.finish_json(400, {"status": "error", "error": "INVALID_WEBHOOK", "error_data": err})
+        data = dict(fields)
+        data["server_id"] = server_id
+        try:
+            webhook_id = self.controller.management.create_webhook(data)
+        except Exception as exc:
+            return self.finish_json(500, {"status": "error", "error": "CREATE_FAILED", "error_data": str(exc)})
+        self.controller.management.add_to_audit_log(
+            auth_data[4]["user_id"],
+            f"Created {fields['webhook_type']} webhook '{fields['name']}' via Mallard",
+            server_id=server_id,
+            source_ip=self.get_remote_ip(),
+        )
+        self.finish_json(200, {"status": "ok", "data": {"id": int(webhook_id)}})
+
+
+class MallardWebhookTaskHandler(MallardWebhooksMixin):
+    def patch(self, server_id: str, webhook_id: str):
+        auth_data = self._webhooks_auth(server_id)
+        if auth_data is None:
+            return
+        model = self._find_webhook(server_id, webhook_id)
+        if model is None:
+            return self.finish_json(404, {"status": "error", "error": "WEBHOOK_NOT_FOUND", "error_data": "Webhook not found for this server"})
+        try:
+            payload = orjson.loads(self.request.body or b"{}")
+        except Exception:
+            payload = None
+        fields, err = self._validated_webhook_fields(payload, partial=True)
+        if fields is None:
+            return self.finish_json(400, {"status": "error", "error": "INVALID_WEBHOOK", "error_data": err})
+        if not fields:
+            return self.finish_json(400, {"status": "error", "error": "INVALID_WEBHOOK", "error_data": "Nothing to update"})
+        self.controller.management.modify_webhook(int(webhook_id), fields)
+        changed = "enabled state" if set(fields.keys()) == {"enabled"} else "settings"
+        self.controller.management.add_to_audit_log(
+            auth_data[4]["user_id"],
+            f"Updated webhook '{model.name}' ({webhook_id}) {changed} via Mallard",
+            server_id=server_id,
+            source_ip=self.get_remote_ip(),
+        )
+        self.finish_json(200, {"status": "ok", "data": {"id": int(webhook_id)}})
+
+    def delete(self, server_id: str, webhook_id: str):
+        auth_data = self._webhooks_auth(server_id)
+        if auth_data is None:
+            return
+        model = self._find_webhook(server_id, webhook_id)
+        if model is None:
+            return self.finish_json(404, {"status": "error", "error": "WEBHOOK_NOT_FOUND", "error_data": "Webhook not found for this server"})
+        self.controller.management.delete_webhook(int(webhook_id))
+        self.controller.management.add_to_audit_log(
+            auth_data[4]["user_id"],
+            f"Deleted webhook '{model.name}' ({webhook_id}) via Mallard",
+            server_id=server_id,
+            source_ip=self.get_remote_ip(),
+        )
+        self.finish_json(200, {"status": "ok", "data": {"deleted": int(webhook_id)}})
+
+
 class MallardSchedulesMixin(MallardApiHandler):
     ACTIONS = {"start", "stop", "restart", "backup", "command"}
     TIME_RE = re.compile(r"^\d{1,2}:\d{2}$")
@@ -2173,6 +2394,16 @@ def mallard_handlers(handler_args):
         (
             r"/api/v3/mallard/servers/([a-z0-9-]+)/files/upload/?",
             MallardFileUploadHandler,
+            handler_args,
+        ),
+        (
+            r"/api/v3/mallard/servers/([a-z0-9-]+)/webhooks/?",
+            MallardWebhooksHandler,
+            handler_args,
+        ),
+        (
+            r"/api/v3/mallard/servers/([a-z0-9-]+)/webhooks/([0-9]+)/?",
+            MallardWebhookTaskHandler,
             handler_args,
         ),
         (

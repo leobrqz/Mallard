@@ -24,6 +24,7 @@ Date: 2026-12-15 (local Windows 11). Upstream baseline: Crafty Controller `v4.11
 | Files / Host / Settings & integrations | `python test_files_host_settings.py` | **30 / 30 passed** — raw output `evidence/test_files_host_settings.out` |
 | Schedules create/edit/toggle/run/delete | `python test_schedules.py` | **23 / 23 passed** — raw output `evidence/test_schedules.out` |
 | Config page read/save/permission/mobile | `python test_config.py` | **8 / 8 passed** — raw output `evidence/test_config.out` |
+| Webhooks CRUD / secret masking / permission / mobile | `python test_webhooks.py` | **24 / 24 passed** — raw output `evidence/test_webhooks.out` |
 | Initial measurements | `python bench.py` | `evidence/benchmark.json` |
 
 Test scripts as executed are archived in `evidence/scripts/` (`test_full.py`, `test_lifecycle.py`, `bench.py`). They read the disposable profile's generated admin password from its `app/config/default-creds.txt`; no real credentials are stored in them.
@@ -106,6 +107,8 @@ All under `C:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\docs\mallard\evid
 - `80-schedules-empty-dark.png` / `81-schedule-form-dark.png` / `82-schedules-list-dark.png` / `83-mobile-schedules-dark.png` — Schedules empty state, create/edit modal, real task list, phone view
 - `90-config-dark.png` / `91-mobile-config-dark.png` — Config page desktop and phone (real server fields, dirty/save flow via Crafty API)
 - **Config (8/8):** viewer PATCH rejected 403; admin page loaded real name/jar/launch command/log paths; autostart delay 10→12 saved via PATCH and persisted in Crafty API, then restored to 10; unsaved banner; mobile no overflow; no page errors.
+- **Webhooks (24/24):** viewer/unauth 403; invalid URL/provider/trigger/color/empty triggers 400; API create/toggle/partial PATCH (keeps stored URL)/delete; secret token NEVER present in list JSON, page text or page HTML (only masked `https://discord.com/…`); real providers and trigger event list with variables; UI create/edit (empty password input + stored masked hint)/toggle/delete confirmation; mobile no overflow; no page errors.
+- `95-webhooks-empty-dark.png` / `96-webhook-form-dark.png` / `97-webhooks-list-dark.png` / `98-mobile-webhooks-dark.png` — Webhooks empty state, create modal, masked list, phone view.
 
 ## Limits observed / not covered
 

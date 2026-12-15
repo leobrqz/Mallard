@@ -260,6 +260,27 @@ export interface SchedulesData {
   backup_policies: { id: string; name: string }[];
 }
 
+export interface WebhookItem {
+  id: number;
+  name: string;
+  webhook_type: string;
+  url_masked: string;
+  has_url: boolean;
+  bot_name: string;
+  triggers: string[];
+  body: string;
+  color: string;
+  enabled: boolean;
+}
+
+export interface WebhooksData {
+  server: ServerRow;
+  permissions: Permissions;
+  webhooks: WebhookItem[];
+  providers: string[];
+  events: { id: string; variables: string[] }[];
+}
+
 export interface IntegrationsData {
   server: { id: string; name: string };
   bridge: BridgeStatus;

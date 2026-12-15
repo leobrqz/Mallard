@@ -1,0 +1,46 @@
+PASS viewer webhooks GET 403 :: 403
+PASS viewer webhook create 403 :: 403
+PASS unauth webhooks 403 :: 403
+PASS non-http URL rejected 400 :: (400, '{"status":"error","error":"INVALID_WEBHOOK","error_data":"Webhook URL must start')
+PASS empty triggers rejected 400 :: (400, '{"status":"error","error":"INVALID_WEBHOOK","error_data":"Select at least one tr')
+PASS unknown provider rejected 400 :: (400, '{"status":"error","error":"INVALID_WEBHOOK","error_data":"Provider must be one o')
+PASS unknown trigger rejected 400 :: (400, '{"status":"error","error":"INVALID_WEBHOOK","error_data":"Unknown trigger event"')
+PASS bad color rejected 400 :: (400, '{"status":"error","error":"INVALID_WEBHOOK","error_data":"Color must be a hex va')
+PASS create webhook via API :: {"status":"ok","data":{"id":1}}
+PASS webhook URL secret never returned to browser :: ['https://discord.com/…']
+PASS webhook API exposes providers and real event list
+PASS toggle webhook via PATCH
+PASS partial PATCH keeps stored URL and updates fields
+PASS delete webhook via API
+PASS Webhooks page shows empty state
+PASS UI creates webhook with masked URL and no secret leakage :: Webhooks
+Survival
+1 configured
+
+Outbound notifications delivered by Crafty's preserved webhook engine · URLs are write-only secrets and never returned to the browser
+
+Legacy webhoo
+PASS New webhook defaults show real triggers and enabled state
+PASS UI toggle disables webhook
+PASS Edit form keeps URL write-only (empty input, masked hint)
+PASS UI edit updates name, triggers and re-enables webhook :: Ops Discord Edited
+Discord
+Enabled
+https://discord.com/…
+·
+Bot Mallard
+·
+Server started
+Server stopped
+Crash detected
+Backup finished
+
+Server {server_name} event {event_type}
+
+Edit
+PASS mobile Webhooks no horizontal overflow :: {'sw': 390, 'iw': 390}
+PASS Delete webhook confirmation names target and masked URL
+PASS Delete removes webhook from UI and DB
+PASS no page errors in webhooks test
+
+TOTAL 24 PASS 24 FAIL 0

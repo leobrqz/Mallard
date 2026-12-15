@@ -22,7 +22,8 @@
     Sun,
     TerminalSquare,
     UserRound,
-    Users
+    Users,
+    Webhook
   } from '@lucide/svelte';
   import { api } from '../lib/api';
   import { navigate } from '../lib/router.svelte';
@@ -434,6 +435,15 @@
         icon: SettingsIcon,
         target: activeServer.name,
         action: () => go(`/mallard/servers/${activeServer.id}/config`)
+      });
+      items.push({
+        id: 'page-webhooks',
+        title: 'Go to Webhooks',
+        subtitle: activeServer.permissions?.config ? 'Discord, Slack, Mattermost and Teams notifications' : 'Requires the Config permission',
+        group: 'Navigate',
+        icon: Webhook,
+        target: activeServer.name,
+        action: () => go(`/mallard/servers/${activeServer.id}/webhooks`)
       });
 
       const commandDenied = 'Requires the Commands permission on this server';

@@ -20,6 +20,7 @@
     Sun,
     TerminalSquare,
     Users,
+    Webhook,
     X,
     CircleDot,
     ShieldCheck
@@ -62,13 +63,14 @@
     host: 'Host',
     schedules: 'Schedules',
     config: 'Config',
+    webhooks: 'Webhooks',
     settings: 'Settings'
   };
 
   function selectServer(server: ServerRow, section?: Section) {
     serverMenu = false;
     ui.mobileNavOpen = false;
-    const sections: string[] = ['overview', 'console', 'players', 'performance', 'backups', 'files', 'host', 'schedules', 'config'];
+    const sections: string[] = ['overview', 'console', 'players', 'performance', 'backups', 'files', 'host', 'schedules', 'config', 'webhooks'];
     const current = String(page);
     const target = section ?? (sections.includes(current) ? current : 'overview');
     navigate(`/mallard/servers/${server.id}/${target}`);
@@ -210,6 +212,10 @@
       <button class="nav-item" class:active={page === 'config'} disabled={!activeServer} onclick={() => go('config')}>
         <SettingsIcon size={15} />
         <span>Config</span>
+      </button>
+      <button class="nav-item" class:active={page === 'webhooks'} disabled={!activeServer} onclick={() => go('webhooks')}>
+        <Webhook size={15} />
+        <span>Webhooks</span>
       </button>
 
       {#if activeServer}
