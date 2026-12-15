@@ -96,7 +96,7 @@ with sync_playwright() as p:
     text=page.locator('.page').inner_text()
     check('Settings shows account, theme and permissions sections', me_user in text if False else ('admin' in text and 'Appearance' in text and 'Permissions on' in text and 'Allowed' in text), text[:120])
     check('Settings lists OpenMetrics endpoints and integration statuses', '/metrics/' in text and '/metrics/host/' in text and f'/metrics/servers/{SID}/' in text and 'Basic mode' in text and 'Plan' in text and 'spark' in text)
-    check('Settings is honest that Plan/spark adapters are next stage', 'Adapter next stage' in text and 'not active' in text.lower() or 'not active' in text)
+    check('Settings shows honest Plan not connected and real spark integrated status', 'No Plan plugin detected' in text and 'spark profiler' in text.lower())
     page.screenshot(path='shots/73-settings-dark.png')
     # switch theme from settings
     page.locator('.theme-option:has-text("Light")').click(); time.sleep(.5)
@@ -123,7 +123,7 @@ with sync_playwright() as p:
 
 # integrations API content
 r=s.get(base+f'/api/v3/mallard/servers/{SID}/integrations'); d=r.json()['data']
-check('integrations API reports bridge basic, endpoints and honest plan/spark', r.status_code==200 and d['bridge']['available'] is False and len(d['openmetrics'])==3 and d['plan']['integrated'] is False and d['spark']['integrated'] is False, d['bridge'])
+check('integrations API reports bridge basic, endpoints, real spark detection and honest Plan unavailable', r.status_code==200 and d['bridge']['available'] is False and len(d['openmetrics'])==3 and d['plan']['integrated'] is False and d['spark']['integrated'] is True and 'spark' in d['spark']['reason'].lower(), (d['bridge'], d['plan'], d['spark']['integrated']))
 
 fails=[r for r in results if not r[1]]
 print(f'\nTOTAL {len(results)} PASS {len(results)-len(fails)} FAIL {len(fails)}')

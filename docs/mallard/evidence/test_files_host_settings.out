@@ -7,10 +7,10 @@ PASS viewer file create rejected 403 :: 403
 PASS Host page shows machine host metrics and Java process section
 PASS Host page builds live CPU sparkline samples
 PASS Host page distinguishes Java process from host
-PASS Host endpoint returns real psutil counters :: {'mem_percent': 56.6, 'disk_free': 72780394496, 'uptime_seconds': 2512998}
+PASS Host endpoint returns real psutil counters :: {'mem_percent': 58.4, 'disk_free': 69944655872, 'uptime_seconds': 2526211}
 PASS Files page lists real server directory :: ['cache', 'config', 'libraries', 'logs', 'plugins', 'versions', 'world', 'world_nether', 'world_the_end', '.crafty']
 PASS Files editor loads real server.properties text :: #Minecraft server properties
-#Tue Dec 15 13:01:30 BRT 2026
+#Tue Dec 15 16:40:41 BRT 2026
 accepts-transfers=fal
 PASS Files editor marks unsaved changes
 PASS Files save writes to disk via backend
@@ -26,13 +26,13 @@ Local build · 4.11.1
 
 Appearance, account, per-server permissions, preserved OpenMetrics and integration status
 PASS Settings lists OpenMetrics endpoints and integration statuses
-PASS Settings is honest that Plan/spark adapters are next stage
+PASS Settings shows honest Plan not connected and real spark integrated status
 PASS Settings theme switch sets light theme
 PASS Settings copies OpenMetrics path to clipboard
 PASS mobile Files no page horizontal overflow :: {'sw': 390, 'iw': 390}
 PASS mobile Settings no page horizontal overflow :: {'sw': 390, 'iw': 390}
 PASS mobile Host no page horizontal overflow :: {'sw': 390, 'iw': 390}
 PASS no page errors in files/host/settings test
-PASS integrations API reports bridge basic, endpoints and honest plan/spark :: {'available': False, 'mode': 'basic', 'reason': 'Paper bridge not installed', 'provider': 'local-index'}
+PASS integrations API reports bridge basic, endpoints, real spark detection and honest Plan unavailable :: ({'available': False, 'mode': 'basic', 'reason': 'Paper bridge not installed', 'provider': 'local-index'}, {'jar_detected': False, 'jars': [], 'integrated': False, 'reason': 'No Plan plugin detected in the server plugins directory and MALLARD_PLAN_URL is not configured'}, True)
 
 TOTAL 30 PASS 30 FAIL 0
