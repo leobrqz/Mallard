@@ -140,6 +140,9 @@ export interface BackupPolicy {
   max_backups: number;
   status: string;
   message: string;
+  before: string;
+  after: string;
+  excluded_dirs: string[];
   files: BackupFile[];
 }
 

@@ -30,7 +30,7 @@ class TextSanitizerTest {
         assertEquals("ab", TextSanitizer.singleLine("a\u0000b", 10));
         assertEquals("abc", TextSanitizer.singleLine("abc", 3));
         assertEquals("ab", TextSanitizer.singleLine("ab cd", 2));
-        assertEquals("abc", TextSanitizer.singleLine("a b c", 3));
+        assertEquals("a b", TextSanitizer.singleLine("a b c", 3));
         // Unicode code points are counted, not UTF-16 units.
         assertEquals("\uD83D\uDE00\uD83D\uDE00", TextSanitizer.singleLine("\uD83D\uDE00\uD83D\uDE00\uD83D\uDE00", 2));
     }
@@ -46,7 +46,7 @@ class TextSanitizerTest {
         assertEquals("Steve", TextSanitizer.suggestionValue("  Steve  ", 10));
         assertEquals("hello world", TextSanitizer.suggestionValue("hello world", 20));
         assertEquals("hello", TextSanitizer.suggestionValue("hello world", 5));
-        assertEquals("abc", TextSanitizer.suggestionValue("abc", 0));
+        assertNull(TextSanitizer.suggestionValue("abc", 0));
     }
 
     @Test

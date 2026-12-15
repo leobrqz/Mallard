@@ -65,6 +65,8 @@ class UsageParserTest {
         assertEquals("/g", UsageParser.parseSyntax(null, "g", "give", 160));
         assertEquals("/g", UsageParser.parseSyntax("   ", "g", "give", 160));
         assertEquals("/g <item>", UsageParser.parseSyntax("  /give\n<item>  ", "g", "give", 160));
+        assertEquals("/g", UsageParser.parseSyntax("/<command>", "g", "give", 160));
+        assertEquals("/template", UsageParser.parseSyntax("/<COMMAND>", "template", "template", 160));
         // Existing prefix that is not the primary command name is preserved.
         assertEquals("/minecraft:give <item>", UsageParser.parseSyntax("/minecraft:give <item>", "g", "give", 160));
         // Output is capped.

@@ -36,7 +36,7 @@ public final class UsageParser {
 
     public static String parseSyntax(String usage, String label, String primaryName, int maxCodePoints) {
         String cleaned = TextSanitizer.singleLine(usage, MAX_USAGE_SCAN);
-        if (cleaned.isEmpty()) {
+        if (cleaned.isEmpty() || cleaned.equalsIgnoreCase("/<command>")) {
             return TextSanitizer.singleLine("/" + label, maxCodePoints);
         }
         if (!cleaned.startsWith("/")) {

@@ -26,6 +26,7 @@ Date: 2026-12-15 (local Windows 11). Upstream baseline: Crafty Controller `v4.11
 | Config page read/save/permission/mobile | `python test_config.py` | **8 / 8 passed** — raw output `evidence/test_config.out` |
 | Webhooks CRUD / secret masking / permission / mobile | `python test_webhooks.py` | **24 / 24 passed** — raw output `evidence/test_webhooks.out` |
 | Users & roles CRUD / permission masks / auth / mobile | `python test_access.py` | **17 / 17 passed** — raw output `evidence/test_access.out` |
+| Backup policy edit / persistence / permission | `python test_backup_policy.py` | **5 / 5 passed** — raw output `evidence/test_backup_policy.out` |
 | Initial measurements | `python bench.py` | `evidence/benchmark.json` |
 
 Test scripts as executed are archived in `evidence/scripts/` (`test_full.py`, `test_lifecycle.py`, `bench.py`). They read the disposable profile's generated admin password from its `app/config/default-creds.txt`; no real credentials are stored in them.
@@ -109,6 +110,7 @@ All under `C:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\docs\mallard\evid
 - `90-config-dark.png` / `91-mobile-config-dark.png` — Config page desktop and phone (real server fields, dirty/save flow via Crafty API)
 - **Config (8/8):** viewer PATCH rejected 403; admin page loaded real name/jar/launch command/log paths; autostart delay 10→12 saved via PATCH and persisted in Crafty API, then restored to 10; unsaved banner; mobile no overflow; no page errors.
 - **Webhooks (24/24):** viewer/unauth 403; invalid URL/provider/trigger/color/empty triggers 400; API create/toggle/partial PATCH (keeps stored URL)/delete; secret token NEVER present in list JSON, page text or page HTML (only masked `https://discord.com/…`); real providers and trigger event list with variables; UI create/edit (empty password input + stored masked hint)/toggle/delete confirmation; mobile no overflow; no page errors.
+- **Backup policy (5/5):** viewer PATCH rejected 403; edit modal loaded real policy values; max_backups 0→3 and before command saved and persisted via Crafty backup API, then restored to 0/empty; no page errors. Screenshot `103-backup-policy-dark.png`.
 - **Users & roles (17/17):** viewer/unauth `/access` 403; real users/roles loaded; UI-created user assigned a role could sign in through Crafty auth and received exactly that role's server access; disabling blocked login (`ACCOUNT_DISABLED`); delete removed user; UI-created role persisted mask `00100100` (Logs+Files), edit added Commands, delete removed role; mobile no overflow; non-superuser page shows honest denied state; no page errors.
 - `100-access-dark.png` / `101-role-form-dark.png` / `102-mobile-access-dark.png` — Users & roles list, role permission-matrix modal, phone view.
 - `95-webhooks-empty-dark.png` / `96-webhook-form-dark.png` / `97-webhooks-list-dark.png` / `98-mobile-webhooks-dark.png` — Webhooks empty state, create modal, masked list, phone view.

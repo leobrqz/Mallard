@@ -1,0 +1,14 @@
+PASS viewer backup policy PATCH rejected 403 :: 403
+PASS Edit policy modal loads real policy name and limits :: Edit backup policy
+
+Survival · stored by Crafty's backup engine
+
+Policy name
+Max backups (0 = keep all)
+Type
+Compress ar
+PASS Backup policy save persists max_backups and before command :: {'max_backups': 3, 'before': 'say policy-before', 'backup_name': 'Default Backup'}
+PASS Backup policy restored original values :: {'max_backups': 0, 'before': ''}
+PASS no page errors in backup policy test
+
+TOTAL 5 PASS 5 FAIL 0

@@ -8,13 +8,17 @@
     Clock3,
     ExternalLink,
     History,
+    Info,
     LoaderCircle,
     LockKeyhole,
+    Pencil,
     RefreshCw,
     RotateCcw,
-    ShieldAlert
+    Save,
+    ShieldAlert,
+    X
   } from '@lucide/svelte';
-  import { api } from '../lib/api';
+  import { api, apiV2, ApiError } from '../lib/api';
   import { toast, requestConfirm, ui } from '../lib/ui.svelte';
   import type { BackupPolicy, BackupsData, ServerRow } from '../lib/types';
   import { formatDateTime, relativeTime } from '../lib/format';
@@ -171,6 +175,66 @@
   function downloadUrl(policyId: string, filename: string) {
     return `/api/v2/servers/${serverId}/backups/backup/${policyId}/download/${encodeURIComponent(filename)}`;
   }
+
+  let policyModal = $state(false);
+  let editingPolicyId = $state<string | null>(null);
+  let policySaving = $state(false);
+  let policyError = $state('');
+  let policyForm = $state({ backup_name: '', max_backups: 0, compress: false, shutdown: false, before: '', after: '' });
+
+  function openPolicyEdit(policy: BackupPolicy) {
+    editingPolicyId = policy.id;
+    policyForm = {
+      backup_name: policy.name,
+      max_backups: policy.max_backups,
+      compress: policy.compress,
+      shutdown: policy.shutdown,
+      before: policy.before ?? '',
+      after: policy.after ?? ''
+    };
+    policyError = '';
+    policyModal = true;
+  }
+
+  function closePolicyModal() {
+    if (!policySaving) policyModal = false;
+  }
+
+  async function savePolicy(e: SubmitEvent) {
+    e.preventDefault();
+    if (policySaving || !editingPolicyId) return;
+    policyError = '';
+    if (policyForm.backup_name.trim().length < 3) {
+      policyError = 'Backup policy name must be at least 3 characters.';
+      return;
+    }
+    if (!Number.isInteger(Number(policyForm.max_backups)) || Number(policyForm.max_backups) < 0) {
+      policyError = 'Max backups must be zero (keep all) or a positive whole number.';
+      return;
+    }
+    policySaving = true;
+    try {
+      await apiV2(`/servers/${serverId}/backups/backup/${editingPolicyId}/`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          backup_name: policyForm.backup_name.trim(),
+          max_backups: Number(policyForm.max_backups),
+          compress: policyForm.compress,
+          shutdown: policyForm.shutdown,
+          before: policyForm.before.trim(),
+          after: policyForm.after.trim()
+        })
+      });
+      toast('Backup policy updated', 'success');
+      policyModal = false;
+      await load(true);
+      onRefresh();
+    } catch (err) {
+      policyError = err instanceof ApiError ? err.message : 'Could not update backup policy';
+    } finally {
+      policySaving = false;
+    }
+  }
 </script>
 
 <svelte:head><title>{displayName} · Backups · Mallard</title></svelte:head>
@@ -251,6 +315,9 @@
                 </div>
               </div>
               <div class="policy-actions">
+                <button class="btn" onclick={() => openPolicyEdit(policy)} disabled={runningPolicy !== null || restoring !== null || !data?.permissions.backup} title="Edit backup policy">
+                  <Pencil size={13} /> Edit policy
+                </button>
                 <button
                   class="btn btn-primary"
                   onclick={() => runBackup(policy)}
@@ -319,6 +386,34 @@
   </div>
 </div>
 
+{#if policyModal}
+  <div class="modal-overlay animate-fade" role="presentation" onmousedown={(e) => { if (e.target === e.currentTarget) closePolicyModal(); }}>
+    <div class="modal animate-pop" role="dialog" aria-modal="true" aria-labelledby="policy-modal-title">
+      <div class="modal-head">
+        <div><h2 id="policy-modal-title">Edit backup policy</h2><p>{displayName} · stored by Crafty's backup engine</p></div>
+        <button class="icon-btn" onclick={closePolicyModal} disabled={policySaving} aria-label="Close"><X size={16} /></button>
+      </div>
+      <form class="modal-body" onsubmit={savePolicy}>
+        <label class="field"><span>Policy name</span><input type="text" maxlength="64" bind:value={policyForm.backup_name} disabled={policySaving} /></label>
+        <div class="field-row">
+          <label class="field"><span>Max backups (0 = keep all)</span><input type="number" min="0" max="10000" bind:value={policyForm.max_backups} disabled={policySaving} /></label>
+          <label class="field"><span>Type</span><input type="text" value={data?.policies.find((p) => p.id === editingPolicyId)?.type === 'snapshot' ? 'Snapshot vault' : 'Zip archive'} disabled /></label>
+        </div>
+        <div class="check-row"><input type="checkbox" bind:checked={policyForm.compress} disabled={policySaving} /><span><strong>Compress archive</strong><small>Use Crafty's compressed backup writing.</small></span></div>
+        <div class="check-row"><input type="checkbox" bind:checked={policyForm.shutdown} disabled={policySaving} /><span><strong>Stop server during backup</strong><small>Crafty stops the server before archiving and restarts it afterwards if it was running.</small></span></div>
+        <label class="field"><span>Before backup command (optional)</span><input type="text" class="mono" maxlength="512" bind:value={policyForm.before} placeholder="say Backup starting" disabled={policySaving} spellcheck="false" /><small>Single Crafty console command sent 5 seconds before the backup starts.</small></label>
+        <label class="field"><span>After backup command (optional)</span><input type="text" class="mono" maxlength="512" bind:value={policyForm.after} placeholder="say Backup complete" disabled={policySaving} spellcheck="false" /></label>
+        <p class="hint"><Info size={12} /> Backup location and archive type are preserved from the existing policy. Deleting policies remains in the preserved Crafty backup settings.</p>
+        {#if policyError}<div class="form-error" role="alert"><AlertTriangle size={13} /><span>{policyError}</span></div>{/if}
+        <div class="modal-actions">
+          <button type="button" class="btn" onclick={closePolicyModal} disabled={policySaving}>Cancel</button>
+          <button type="submit" class="btn btn-primary" disabled={policySaving}>{#if policySaving}<LoaderCircle size={13} class="spin" /> Saving…{:else}<Save size={13} /> Save policy{/if}</button>
+        </div>
+      </form>
+    </div>
+  </div>
+{/if}
+
 <style>
   .page-scroll { height: 100%; overflow-y: auto; overflow-x: hidden; }
   .page { max-width: 1120px; margin: 0 auto; padding: 22px 26px 40px; }
@@ -363,7 +458,30 @@
   .state h2 { font-size: 16px; margin-top: 4px; }
   .state p { margin: 0 0 8px; font-size: 13px; line-height: 1.55; }
   .loading { display: flex; align-items: center; gap: 8px; padding: 36px 0; color: var(--muted); font-size: 13px; }
+  .modal-overlay { position: fixed; inset: 0; z-index: 110; display: flex; align-items: flex-start; justify-content: center; padding: 6vh 16px 16px; background: rgba(2, 6, 5, 0.6); backdrop-filter: blur(4px); overflow-y: auto; }
+  .modal { width: min(560px, 100%); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 11px; box-shadow: var(--shadow); overflow: hidden; }
+  .modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
+  .modal-head h2 { margin: 0; font-size: 15px; font-weight: 630; }
+  .modal-head p { margin: 2px 0 0; color: var(--muted); font-size: 11.5px; }
+  .modal-body { padding: 14px 16px 16px; display: grid; gap: 12px; }
+  .field { display: grid; gap: 5px; font-size: 12px; font-weight: 560; color: var(--text-soft); }
+  .field input { width: 100%; height: 34px; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 6px; color: var(--text); padding: 0 9px; font-size: 12.5px; outline: none; }
+  .field input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .field input:disabled { opacity: 0.6; }
+  .field small { color: var(--faint); font-size: 10.5px; font-weight: 450; line-height: 1.4; }
+  .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .check-row { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; color: var(--text-soft); }
+  .check-row input { margin-top: 2px; accent-color: var(--accent); }
+  .check-row span { display: grid; gap: 1px; }
+  .check-row strong { font-weight: 570; }
+  .check-row small { color: var(--faint); font-size: 10.5px; }
+  .hint { display: flex; align-items: flex-start; gap: 5px; margin: 0; color: var(--faint); font-size: 10.5px; line-height: 1.45; }
+  .hint :global(svg) { flex: none; margin-top: 1px; }
+  .form-error { display: flex; align-items: flex-start; gap: 6px; padding: 8px 9px; border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent); border-radius: 6px; background: var(--danger-soft); color: var(--danger); font-size: 12px; line-height: 1.4; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px; }
   @media (max-width: 680px) {
+    .modal-overlay { padding: 10px; }
+    .field-row { grid-template-columns: 1fr; }
     .page { padding: 16px 14px 32px; }
     .page-head { flex-direction: column; gap: 10px; }
     .policy-head { flex-direction: column; }

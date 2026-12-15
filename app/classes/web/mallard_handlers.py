@@ -402,6 +402,9 @@ class MallardApiHandler(BaseApiHandler):
                     "max_backups": int(cfg_dict.get("max_backups") or 0),
                     "status": str(status.get("status") or "Unknown"),
                     "message": str(status.get("message") or ""),
+                    "before": str(cfg_dict.get("before") or ""),
+                    "after": str(cfg_dict.get("after") or ""),
+                    "excluded_dirs": cfg_dict.get("excluded_dirs") if isinstance(cfg_dict.get("excluded_dirs"), list) else [],
                     "files": files,
                 }
             )

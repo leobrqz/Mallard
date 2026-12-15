@@ -31,7 +31,7 @@ class CatalogAssemblerTest {
         List<RawCommand> raw = List.of(
                 new RawCommand("give", "give", "Give items to players.", "/give <targets> <item> [count]"),
                 new RawCommand("g", "give", "Give items to players.", "/give <targets> <item> [count]"),
-                new RawCommand("tp", "teleport", "Teleport a player.", "/teleport <destination>"),
+                new RawCommand("tp", "teleport", null, "/teleport <destination>"),
                 new RawCommand("teleport", "teleport", "Teleport a player.", "/teleport <destination>"),
                 new RawCommand("minecraft:give", "give", "namespaced key ignored", "/give <targets> <item> [count]"),
                 new RawCommand("bukkit:reload", "reload", "namespaced key ignored", "/reload"),
@@ -72,20 +72,21 @@ class CatalogAssemblerTest {
                 new RawCommand("template", "template", "", "/<command>"));
         CommandCatalog catalog = CatalogAssembler.assemble(raw);
         assertEquals(3, catalog.commands().size());
-        CommandDef weird = catalog.commands().get(0);
-        assertEquals("weird", weird.name());
-        assertEquals("/weird <a> <b>", weird.syntax());
-        assertEquals("Line one Line two", weird.summary());
-        assertEquals(List.of(new CommandArg("a", true), new CommandArg("b", true)), weird.args());
+
+        CommandDef plain = catalog.commands().get(0);
+        assertEquals("/plain", plain.syntax());
+        assertEquals("Registered Bukkit/Paper command", plain.summary());
 
         CommandDef template = catalog.commands().get(1);
         assertEquals("/template", template.syntax());
         assertEquals("Registered Bukkit/Paper command", template.summary());
         assertTrue(template.args().isEmpty());
 
-        CommandDef plain = catalog.commands().get(2);
-        assertEquals("/plain", plain.syntax());
-        assertEquals("Registered Bukkit/Paper command", plain.summary());
+        CommandDef weird = catalog.commands().get(2);
+        assertEquals("weird", weird.name());
+        assertEquals("/weird <a> <b>", weird.syntax());
+        assertEquals("Line one Line two", weird.summary());
+        assertEquals(List.of(new CommandArg("a", true), new CommandArg("b", true)), weird.args());
     }
 
     @Test
@@ -148,7 +149,9 @@ class CatalogAssemblerTest {
         List<Suggestion> limited = catalog.suggestNames("g", 2);
         assertEquals(List.of("gamemode", "gamerule"), limited.stream().map(Suggestion::value).toList());
 
+        // Only the alias "tp" is registered for /teleport in this fixture.
         assertEquals(List.of("tp"), catalog.suggestNames("T", 10).stream().map(Suggestion::value).toList());
+        assertEquals(List.of("tp"), catalog.suggestNames("TP", 10).stream().map(Suggestion::value).toList());
         assertTrue(catalog.suggestNames("zzz", 10).isEmpty());
         assertTrue(catalog.suggestNames("g", 0).isEmpty());
         assertEquals(5, catalog.suggestNames("", 10).size());
