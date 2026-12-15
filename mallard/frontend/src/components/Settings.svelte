@@ -268,7 +268,10 @@
             </div>
           </div>
           <div class="legacy-list">
-            <button class="legacy-row" onclick={() => legacy('/panel/panel_config')}><span><strong>Users, roles &amp; API keys</strong><small>Crafty panel configuration</small></span><ExternalLink size={13} /></button>
+            {#if me.user.superuser}
+              <button class="legacy-row" onclick={() => navigate('/mallard/settings/access')}><span><strong>Users &amp; roles</strong><small>Mallard access management (superuser)</small></span><ExternalLink size={13} /></button>
+            {/if}
+            <button class="legacy-row" onclick={() => legacy('/panel/panel_config')}><span><strong>Crafty panel configuration</strong><small>Users, roles, API keys &amp; settings</small></span><ExternalLink size={13} /></button>
             <button class="legacy-row" onclick={() => legacy('/panel/activity_logs')}><span><strong>Audit &amp; activity logs</strong><small>Recorded actions, including Mallard changes</small></span><ExternalLink size={13} /></button>
             <button class="legacy-row" onclick={() => legacy('/panel/dashboard')}><span><strong>Crafty dashboard</strong><small>All upstream tools</small></span><ExternalLink size={13} /></button>
           </div>

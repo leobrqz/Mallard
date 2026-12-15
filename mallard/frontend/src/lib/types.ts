@@ -281,6 +281,33 @@ export interface WebhooksData {
   events: { id: string; variables: string[] }[];
 }
 
+export interface AccessUser {
+  id: string;
+  username: string;
+  enabled: boolean;
+  superuser: boolean;
+  created: string | null;
+  self: boolean;
+  role_ids: number[];
+  role_names: string[];
+}
+
+export interface AccessRole {
+  id: number;
+  name: string;
+  mfa_required: boolean;
+  manager: number | null;
+  servers: { server_id: string; server_name: string; permissions: string }[];
+}
+
+export interface AccessData {
+  users: AccessUser[];
+  roles: AccessRole[];
+  servers: { id: string; name: string; type: string }[];
+  permission_bits: { index: number; name: string; label: string }[];
+  session_user_id: string;
+}
+
 export interface IntegrationsData {
   server: { id: string; name: string };
   bridge: BridgeStatus;

@@ -1,0 +1,12 @@
+# Mallard Bridge — build and tool output (never commit built artifacts)
+.gradle/
+build/
+target/
+out/
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+.idea/
+*.iml
+.classpath
+.project
+.settings/

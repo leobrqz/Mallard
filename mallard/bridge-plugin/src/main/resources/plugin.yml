@@ -1,0 +1,7 @@
+name: MallardBridge
+version: '${version}'
+main: com.mallard.bridge.MallardBridgePlugin
+api-version: '1.21'
+description: Optional loopback-only, read-only completion bridge for Mallard's web console.
+authors:
+  - Mallard contributors

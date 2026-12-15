@@ -1,0 +1,28 @@
+# Mallard Bridge configuration
+#
+# The bridge is optional. It exposes a read-only, Bearer-authenticated HTTP API
+# on the loopback interface only (always bound to 127.0.0.1, never to external
+# interfaces). It never executes Minecraft/Bukkit commands.
+
+# TCP port on 127.0.0.1. Mallard's backend MALLARD_BRIDGE_URL must match:
+#   MALLARD_BRIDGE_URL=http://127.0.0.1:8765
+port: 8765
+
+# Shared Bearer token expected in every request:
+#   Authorization: Bearer <token>
+# Leave empty on first enable and the plugin generates a random token and
+# writes it here. If the MALLARD_BRIDGE_TOKEN environment variable is set and
+# non-empty, it overrides this value and config.yml is left untouched.
+# The token is never written to the server log.
+token: ""
+
+# Maximum time (milliseconds) an HTTP suggestion request waits for a main-thread
+# Bukkit/Paper tab completion before returning only the safe partial result.
+# Mallard's backend default timeout is 300 ms, so keep this below that budget.
+suggest-timeout-ms: 150
+
+# When true, argument suggestions use the real registered Bukkit
+# Command#tabComplete/TabCompleter implementation on the main server thread
+# (with a ConsoleCommandSender). When false, only registered command names and
+# aliases are suggested, entirely off the main thread.
+argument-completions: true

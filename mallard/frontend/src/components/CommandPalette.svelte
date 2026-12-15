@@ -527,6 +527,19 @@
         close();
       }
     });
+    if (me.user.superuser) {
+      items.push({
+        id: 'access',
+        title: 'Open Users & roles',
+        subtitle: 'Create users and roles, edit per-server permission masks',
+        group: 'Preferences',
+        icon: Users,
+        action: () => {
+          close();
+          navigate('/mallard/settings/access');
+        }
+      });
+    }
     items.push({
       id: 'settings',
       title: 'Open Settings & integrations',

@@ -2194,6 +2194,101 @@ class MallardScheduleRunHandler(MallardSchedulesMixin):
         self.finish_json(200, {"status": "ok", "data": {"queued": True, "id": int(schedule_id)}})
 
 
+class MallardAccessHandler(MallardApiHandler):
+    """Read-only access overview for superusers; mutations use the preserved
+    validated users/roles API handlers (same session, same authorization)."""
+
+    def get(self):
+        auth_data = self.authenticate_user()
+        if not auth_data:
+            return
+        if not self.is_superuser(auth_data):
+            return self.finish_json(
+                403,
+                {
+                    "status": "error",
+                    "error": "NOT_AUTHORIZED",
+                    "error_data": "User and role management requires a superuser session",
+                },
+            )
+        role_rows = list(self.controller.roles.get_all_roles())
+        role_map = {int(r.role_id): str(r.role_name) for r in role_rows}
+        servers = [
+            {"id": str(s["server_id"]), "name": str(s["server_name"]), "type": str(s.get("type") or "")}
+            for s in self.controller.servers.get_all_defined_servers()
+        ]
+        server_names = {s["id"]: s["name"] for s in servers}
+        roles = []
+        for role in role_rows:
+            rid = int(role.role_id)
+            try:
+                perms = self.controller.roles.get_server_ids_and_perms_from_role(rid)
+            except Exception:
+                perms = []
+            role_servers = []
+            for item in perms:
+                sid = str(item["server_id"])
+                role_servers.append(
+                    {
+                        "server_id": sid,
+                        "server_name": server_names.get(sid, sid),
+                        "permissions": str(item["permissions"]),
+                    }
+                )
+            roles.append(
+                {
+                    "id": rid,
+                    "name": str(role.role_name),
+                    "mfa_required": bool(getattr(role, "mfa_required", False)),
+                    "manager": getattr(role, "manager", None),
+                    "servers": role_servers,
+                }
+            )
+        users = []
+        current_id = str(auth_data[4]["user_id"])
+        for user_res in self.controller.users.get_all_users().execute():
+            try:
+                role_ids = [int(x) for x in self.controller.users.get_user_roles_id(user_res.user_id)]
+            except Exception:
+                role_ids = []
+            users.append(
+                {
+                    "id": str(user_res.user_id),
+                    "username": str(user_res.username),
+                    "enabled": bool(user_res.enabled),
+                    "superuser": bool(user_res.superuser),
+                    "created": _iso(user_res.created),
+                    "self": str(user_res.user_id) == current_id,
+                    "role_ids": role_ids,
+                    "role_names": [role_map.get(i, str(i)) for i in role_ids],
+                }
+            )
+        roles.sort(key=lambda r: r["id"])
+        users.sort(key=lambda u: int(u["id"]) if u["id"].isdigit() else 0)
+        self.finish_json(
+            200,
+            {
+                "status": "ok",
+                "data": {
+                    "users": users,
+                    "roles": roles,
+                    "servers": servers,
+                    "permission_bits": [
+                        {"index": 0, "name": "commands", "label": "Commands"},
+                        {"index": 1, "name": "terminal", "label": "Terminal"},
+                        {"index": 2, "name": "logs", "label": "Logs"},
+                        {"index": 3, "name": "schedule", "label": "Schedule"},
+                        {"index": 4, "name": "backup", "label": "Backup"},
+                        {"index": 5, "name": "files", "label": "Files"},
+                        {"index": 6, "name": "config", "label": "Config"},
+                        {"index": 7, "name": "players", "label": "Players"},
+                    ],
+                    "session_user_id": current_id,
+                },
+            },
+        )
+
+
 class MallardNotFoundHandler(MallardApiHandler):
     def get(self):
         self.finish_json(
@@ -2310,6 +2405,7 @@ def mallard_handlers(handler_args):
         (r"/mallard/.*", MallardPageHandler, handler_args),
         (r"/ws/mallard/?", MallardLogSocketHandler, handler_args),
         (r"/api/v3/mallard/me/?", MallardMeHandler, handler_args),
+        (r"/api/v3/mallard/access/?", MallardAccessHandler, handler_args),
         (r"/api/v3/mallard/logout/?", MallardLogoutHandler, handler_args),
         (
             r"/api/v3/mallard/servers/([a-z0-9-]+)/overview/?",

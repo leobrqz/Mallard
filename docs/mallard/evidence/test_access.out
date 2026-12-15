@@ -1,0 +1,44 @@
+PASS viewer access endpoint rejected 403 :: 403
+PASS unauth access endpoint rejected 403 :: 403
+PASS Access page lists real users and roles :: Users & roles
+Superuser administration
+
+Accounts and per-server roles · actions use Crafty's validated users/roles API; passwords are never displayed 
+PASS Access page shows per-server role permission masks :: Users & roles
+Superuser administration
+
+Accounts and per-server roles · actions use Crafty's validated users/roles API; passwords are never displayed or logged
+
+Back to Settings
+Users
+4
+
+Roles grant server access; superusers have every permission on 
+PASS UI creates user with assigned role :: M
+mallard_test_user
+Enabled
+User #6
+·
+Created 15 Dec, 14:41:15
+·
+mallard viewer
+Disable
+Delete
+PASS New user can sign in through Crafty auth :: 200
+PASS New user gets viewer server access from role :: (200, '{"status":"ok","data":{"user":{"id":"6","username":"mallard_test_user","superuser":false,"roles":["mallard viewer"]},"se', {'id': '6', 'username': 'mallard_test_user', 'superuser': False, 'roles': ['mallard viewer']})
+PASS Toggle disables user in UI and API
+PASS Disabled user rejected on login :: (403, '{"status":"error","error":"ACCOUNT_DISABLED","error_data":"ACCOUNT DISABLED","to')
+PASS Delete user removes from UI and DB
+PASS UI creates role with server permission mask :: mallard test role
+Role #3
+Survival: Logs, Files
+Edit
+Delete
+PASS Created role persisted with 00100100-style mask :: [{'server_id': '6063880d-1ff5-4616-95ac-601fd7c190da', 'server_name': 'Survival', 'permissions': '00100100'}]
+PASS Edit role updates permissions
+PASS Delete role removes from UI and DB
+PASS mobile Access no horizontal overflow :: {'sw': 390, 'iw': 390}
+PASS Non-superuser sees honest denied state on Access page
+PASS no page errors in access test
+
+TOTAL 17 PASS 17 FAIL 0
