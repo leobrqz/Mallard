@@ -49,6 +49,36 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   return json.data as T;
 }
 
+export async function apiV2<T>(path: string, init: RequestInit = {}): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`/api/v2${path}`, {
+      credentials: 'same-origin',
+      ...init,
+      headers: {
+        ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(init.headers ?? {})
+      }
+    });
+  } catch (err) {
+    throw new ApiError(0, 'NETWORK_ERROR', err instanceof Error ? err.message : 'Network error');
+  }
+  let json: { status?: string; data?: T; error?: string; error_data?: string } | null = null;
+  try {
+    json = await res.json();
+  } catch {
+    throw new ApiError(res.status, 'INVALID_RESPONSE', 'The server returned an unreadable response');
+  }
+  if (!res.ok || json?.status === 'error') {
+    const code = json?.error ?? 'HTTP_ERROR';
+    if (res.status === 401 || code === 'ACCESS_DENIED') {
+      window.dispatchEvent(new CustomEvent('mallard-unauthorized', { detail: code }));
+    }
+    throw new ApiError(res.status, code, json?.error_data ?? json?.error ?? 'Request failed', json);
+  }
+  return json?.data as T;
+}
+
 export async function login(username: string, password: string, totp?: string): Promise<void> {
   const body: Record<string, string> = { username, password };
   if (totp) body.totp = totp;

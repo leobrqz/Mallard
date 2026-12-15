@@ -10,6 +10,7 @@
   import Files from './components/Files.svelte';
   import Host from './components/Host.svelte';
   import Schedules from './components/Schedules.svelte';
+  import Config from './components/Config.svelte';
   import Settings from './components/Settings.svelte';
   import CommandPalette from './components/CommandPalette.svelte';
   import ConfirmDialog from './components/ConfirmDialog.svelte';
@@ -127,7 +128,7 @@
   <Shell
     {me}
     {activeServer}
-    page={route.name === 'overview' || route.name === 'console' || route.name === 'players' || route.name === 'performance' || route.name === 'backups' || route.name === 'files' || route.name === 'host' || route.name === 'schedules' || route.name === 'settings' || route.name === 'notfound' ? route.name : 'home'}
+    page={route.name === 'overview' || route.name === 'console' || route.name === 'players' || route.name === 'performance' || route.name === 'backups' || route.name === 'files' || route.name === 'host' || route.name === 'schedules' || route.name === 'config' || route.name === 'settings' || route.name === 'notfound' ? route.name : 'home'}
     onLogout={handleLogout}
   >
     {#if route.name === 'overview' && activeServer}
@@ -153,6 +154,8 @@
       <Host server={activeServer} serverId={activeServer.id} onRefresh={refreshMe} />
     {:else if route.name === 'schedules' && activeServer}
       <Schedules server={activeServer} serverId={activeServer.id} onRefresh={refreshMe} />
+    {:else if route.name === 'config' && activeServer}
+      <Config {me} server={activeServer} serverId={activeServer.id} onRefresh={refreshMe} />
     {:else if route.name === 'settings'}
       <Settings {me} {activeServer} onLogout={handleLogout} />
     {:else if ('serverId' in route && route.serverId) || route.name === 'notfound'}

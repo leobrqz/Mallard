@@ -426,6 +426,15 @@
         target: activeServer.name,
         action: () => go(`/mallard/servers/${activeServer.id}/schedules`)
       });
+      items.push({
+        id: 'page-config',
+        title: 'Go to Config',
+        subtitle: activeServer.permissions?.config ? 'Core server settings, launch command, lifecycle and network' : 'Requires the Config permission',
+        group: 'Navigate',
+        icon: SettingsIcon,
+        target: activeServer.name,
+        action: () => go(`/mallard/servers/${activeServer.id}/config`)
+      });
 
       const commandDenied = 'Requires the Commands permission on this server';
       items.push({

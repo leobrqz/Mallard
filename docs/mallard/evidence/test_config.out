@@ -1,0 +1,10 @@
+PASS viewer config PATCH rejected 403 :: 403
+PASS Config page loads real server fields from preserved API :: ['Survival', 'server.jar', 'java -Dterminal.ansi=true -Dterminal.jline=false -Xms512M -Xmx1024M -jar "server.jar" nogui', './logs/latest.log']
+PASS Autostart delay shows real stored value 10 :: 10
+PASS Config page marks unsaved changes banner
+PASS Config save persists via Crafty API :: 12
+PASS Config restore original value 10 :: 10
+PASS mobile Config no horizontal overflow :: {'sw': 390, 'iw': 390}
+PASS no page errors in config test
+
+TOTAL 8 PASS 8 FAIL 0

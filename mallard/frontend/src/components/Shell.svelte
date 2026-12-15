@@ -61,13 +61,14 @@
     files: 'Files',
     host: 'Host',
     schedules: 'Schedules',
+    config: 'Config',
     settings: 'Settings'
   };
 
   function selectServer(server: ServerRow, section?: Section) {
     serverMenu = false;
     ui.mobileNavOpen = false;
-    const sections: string[] = ['overview', 'console', 'players', 'performance', 'backups', 'files', 'host', 'schedules'];
+    const sections: string[] = ['overview', 'console', 'players', 'performance', 'backups', 'files', 'host', 'schedules', 'config'];
     const current = String(page);
     const target = section ?? (sections.includes(current) ? current : 'overview');
     navigate(`/mallard/servers/${server.id}/${target}`);
@@ -205,6 +206,10 @@
       <button class="nav-item" class:active={page === 'schedules'} disabled={!activeServer} onclick={() => go('schedules')}>
         <CalendarClock size={15} />
         <span>Schedules</span>
+      </button>
+      <button class="nav-item" class:active={page === 'config'} disabled={!activeServer} onclick={() => go('config')}>
+        <SettingsIcon size={15} />
+        <span>Config</span>
       </button>
 
       {#if activeServer}
