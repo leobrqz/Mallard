@@ -1,0 +1,27 @@
+PASS unauth plan API rejected 403 :: 403
+PASS viewer reads Plan analytics read-only with real data :: (200, "Connected to Plan's local API (http://localhost:8804); Plan API v1 responded with real player and session data")
+PASS Plan adapter returns real player historical statistics :: {'name': 'Alex', 'playtime_seconds': 6, 'sessions': 1, 'last_seen': '2026-12-15T16:27:51', 'registered_at': '2026-12-15T10:40:14', 'activity_index': '0,01 (Inactive)', 'geolocation': '-'}
+PASS Plan adapter returns real recent sessions without join IPs :: [{'player': 'Alex', 'start': '2026-12-15T16:27:44', 'end': '2026-12-15T16:27:51', 'duration_seconds': 6, 'world': 'world (100%)', 'server_name': 'Server 1', 'deaths': 0, 'mob_kills': 0, 'online': False}]
+PASS Plan source URL is loopback and masked/credential-free :: http://localhost:8804
+PASS Settings integrations reports Plan connected with real API probe :: {'jar_detected': True, 'jars': ['Plan-5.9-build-3904.jar'], 'integrated': True, 'reason': "Connected to Plan's local API (http://localhost:8804); Plan API v1 responded with real player and session data"}
+PASS Players page shows native Plan player analytics table and sessions :: Plan player analytics
+
+Optional Plan (Player Analytics) integration: real player playtime, sessions, last seen, registration, geolocation and recent session history served by Plan's local API through the Mallard backend. No Plan credential or dashboard login i
+PASS mobile Players Plan section no horizontal overflow :: {'sw': 390, 'iw': 390}
+PASS Settings page shows Plan integrated status and real reason :: Settings
+Local build · 4.11.1
+
+Appearance, account, per-server permissions, preserved OpenMetrics and integration status
+
+Appearance
+
+Theme is stored in this browser only and applies to every Mallard page.
+
+Dark
+Graphite
+PASS Viewer sees Plan analytics read-only without moderation buttons
+PASS no page errors in Plan test
+PASS Plan status honest unavailable when server/webserver stopped :: (False, "Plan plugin detected but its API is unavailable: Plan webserver is unreachable (ConnectionError) (configure Plan's webserver port or set MALLARD_PLAN_URL)")
+PASS Settings integrations reflects honest Plan unavailable when server stopped :: {'jar_detected': True, 'jars': ['Plan-5.9-build-3904.jar'], 'integrated': False, 'reason': "Plan plugin detected but its API is unavailable: Plan webserver is unreachable (ConnectTimeout) (configure Plan's webserver port or set MALLARD_PLAN_URL)"}
+
+TOTAL 13 PASS 13 FAIL 0

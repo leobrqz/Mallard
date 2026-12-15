@@ -7,6 +7,7 @@ the browser; the UI only hides actions it already knows the backend refuses.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import html
@@ -46,6 +47,7 @@ from app.classes.mallard.monitoring import (
     sync_player_sessions,
     validate_config_update,
 )
+from app.classes.mallard.plan import get_plan_status
 from app.classes.mallard.plugins import (
     MAX_JAR_BYTES,
     ModrinthError,
@@ -2067,6 +2069,17 @@ class MallardIntegrationsHandler(MallardApiHandler):
             jars = []
         plan_jars = [j for j in jars if "plan" in j.lower()]
         spark_jars = [j for j in jars if "spark" in j.lower()]
+        try:
+            plan_status = await asyncio.to_thread(
+                get_plan_status, Path(server["path"]), 1.5
+            )
+        except Exception as exc:
+            logger.debug("Mallard Plan probe failed: %s", exc)
+            plan_status = {
+                "detected": bool(plan_jars),
+                "available": False,
+                "reason": "Plan plugin probe failed",
+            }
         spark_detection = {
             "available": False,
             "source": "none",
@@ -2096,14 +2109,10 @@ class MallardIntegrationsHandler(MallardApiHandler):
                         {"name": "Server metrics", "path": f"/metrics/servers/{server_id}/", "scope": "Session/API token with access to this server"},
                     ],
                     "plan": {
-                        "jar_detected": bool(plan_jars),
+                        "jar_detected": bool(plan_jars) or bool(plan_status.get("detected")),
                         "jars": plan_jars,
-                        "integrated": False,
-                        "reason": (
-                            f"Plugin jar detected ({', '.join(plan_jars)}); native Plan API adapter is scheduled for a later stage"
-                            if plan_jars
-                            else "No Plan plugin jar detected in the server plugins directory; native adapter is not active"
-                        ),
+                        "integrated": bool(plan_status.get("available")),
+                        "reason": str(plan_status.get("reason") or "Plan adapter unavailable"),
                     },
                     "spark": {
                         "jar_detected": bool(spark_jars) or spark_detection.get("source") in ("plugin", "bundled", "paper_bundled", "configured"),
@@ -2909,6 +2918,55 @@ class MallardPluginRollbackHandler(MallardPluginsMixin):
                     "restored": restored,
                     "plugins": list_plugins(server_path, server_version),
                     "backups": list_plugin_backups(server_path, 25),
+                },
+            },
+        )
+
+
+class MallardPlanHandler(MallardApiHandler):
+    async def get(self, server_id: str):
+        auth_data = self.authenticate_user()
+        if not auth_data:
+            return
+        if not self._require_server(auth_data, server_id):
+            return
+        try:
+            server = self._server_data(auth_data, server_id)
+        except KeyError:
+            return self.finish_json(
+                404,
+                {"status": "error", "error": "SERVER_NOT_FOUND", "error_data": "Server not found"},
+            )
+        perms = self._server_perms(auth_data, server_id)
+        try:
+            status = await asyncio.to_thread(
+                get_plan_status, Path(server["path"]), 3.0
+            )
+        except Exception as exc:
+            logger.debug("Mallard Plan request failed: %s", exc)
+            status = {
+                "detected": False,
+                "available": False,
+                "reason": "Plan adapter request failed",
+                "players": [],
+                "sessions": [],
+                "server_uuid": None,
+                "source_url": None,
+            }
+        self.finish_json(
+            200,
+            {
+                "status": "ok",
+                "data": {
+                    "server": self._server_row(auth_data, server, with_perms=False),
+                    "permissions": perms,
+                    "detected": bool(status.get("detected")),
+                    "available": bool(status.get("available")),
+                    "reason": str(status.get("reason") or ""),
+                    "players": status.get("players") or [],
+                    "sessions": status.get("sessions") or [],
+                    "server_uuid": status.get("server_uuid"),
+                    "source_url": status.get("source_url"),
                 },
             },
         )
@@ -4647,6 +4705,11 @@ def mallard_handlers(handler_args):
         (
             r"/api/v3/mallard/servers/([a-z0-9-]+)/telemetry/?",
             MallardTelemetryHandler,
+            handler_args,
+        ),
+        (
+            r"/api/v3/mallard/servers/([a-z0-9-]+)/plan/?",
+            MallardPlanHandler,
             handler_args,
         ),
         (

@@ -227,7 +227,7 @@
               <div class="integration-row">
                 <div class="int-main">
                   <div class="int-title"><strong>Plan · player analytics</strong>
-                    <span class="pill" class:pill-warn={!integrations.plan.integrated}>{integrations.plan.integrated ? 'Integrated' : 'Adapter next stage'}</span>
+                    <span class="pill" class:pill-ok={integrations.plan.integrated} class:pill-warn={!integrations.plan.integrated}>{integrations.plan.integrated ? 'Integrated' : 'Not connected'}</span>
                   </div>
                   <p>{integrations.plan.reason}.</p>
                 </div>

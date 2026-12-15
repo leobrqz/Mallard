@@ -6,6 +6,7 @@
     CircleOff,
     Clock3,
     History,
+    Info,
     LoaderCircle,
     LockKeyhole,
     RefreshCw,
@@ -17,7 +18,7 @@
   } from '@lucide/svelte';
   import { api } from '../lib/api';
   import { toast, requestConfirm } from '../lib/ui.svelte';
-  import type { PlayerProfile, PlayersData, ServerRow } from '../lib/types';
+  import type { PlanData, PlayerProfile, PlayersData, ServerRow } from '../lib/types';
   import { formatDateTime, formatTime, initials, relativeTime } from '../lib/format';
 
   let {
@@ -37,6 +38,9 @@
   let pollTimer: number | null = null;
   let selectedName = $state<string | null>(null);
   let brokenAvatars = $state<Record<string, boolean>>({});
+  let plan = $state<PlanData | null>(null);
+  let planError = $state('');
+  let planTimer: number | null = null;
 
   const displayName = $derived(data?.server.name ?? server?.name ?? 'Server');
   const perms = $derived(data?.permissions ?? server?.permissions ?? null);
@@ -102,8 +106,20 @@
   $effect(() => {
     serverId;
     data = null;
+    plan = null;
+    planError = '';
     load();
+    loadPlan();
   });
+
+  async function loadPlan(silent = false) {
+    try {
+      plan = await api<PlanData>(`/servers/${serverId}/plan`);
+      planError = '';
+    } catch (err) {
+      if (!silent) planError = err instanceof Error ? err.message : 'Could not load Plan analytics';
+    }
+  }
 
   function onServerChanged(e: Event) {
     if ((e as CustomEvent<string>).detail === serverId) setTimeout(() => load(true), 900);
@@ -113,9 +129,13 @@
     pollTimer = window.setInterval(() => {
       if (document.visibilityState === 'visible') load(true);
     }, 7000);
+    planTimer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') loadPlan(true);
+    }, 20000);
     window.addEventListener('mallard-server-changed', onServerChanged);
     return () => {
       if (pollTimer) window.clearInterval(pollTimer);
+      if (planTimer) window.clearInterval(planTimer);
       window.removeEventListener('mallard-server-changed', onServerChanged);
     };
   });
@@ -449,6 +469,82 @@
       <section class="section">
         <div class="section-head">
           <div>
+            <h2><History size={15} /> Plan player analytics</h2>
+            <p class="sub">Optional Plan (Player Analytics) integration: real player playtime, sessions, last seen, registration, geolocation and recent session history served by Plan's local API through the Mallard backend. No Plan credential or dashboard login is exposed to the browser.</p>
+          </div>
+          {#if plan}
+            <span class="pill" class:pill-ok={plan.available} class:pill-warn={!plan.available}>{plan.available ? 'Plan connected' : plan.detected ? 'Detected · unavailable' : 'Not detected'}</span>
+          {/if}
+        </div>
+        {#if planError && !plan}
+          <div class="empty compact"><AlertTriangle size={16} /><div><strong>Could not query Plan analytics</strong><p>{planError}</p></div></div>
+        {:else if !plan}
+          <div class="loading"><LoaderCircle size={16} class="spin" /> Checking Plan analytics…</div>
+        {:else if !plan.available}
+          <div class="empty compact">
+            <Info size={16} />
+            <div>
+              <strong>Plan analytics unavailable</strong>
+              <p>{plan.reason}. Player profiles and moderation above remain available; install/configure Plan's plugin webserver (or set MALLARD_PLAN_URL for a loopback URL) to connect it. Missing Plan data is marked unavailable, never invented.</p>
+            </div>
+          </div>
+        {:else}
+          <p class="plan-note"><Info size={12} /> {plan.reason}{#if plan.source_url} · {plan.source_url}{/if}</p>
+          <div class="plan-grid">
+            <div>
+              <h3>Players · Plan historical statistics</h3>
+              {#if plan.players.length === 0}
+                <div class="empty compact"><Info size={15} /><div><p>Plan API responded but has not recorded any players yet. Join the server once so Plan stores a session, then refresh.</p></div></div>
+              {:else}
+                <div class="table-wrap scroll-thin">
+                  <table class="ban-table plan-table">
+                    <thead><tr><th>Player</th><th>Playtime</th><th>Sessions</th><th>Last seen</th><th>Registered</th><th>Activity</th></tr></thead>
+                    <tbody>
+                      {#each plan.players.slice(0, 30) as pl (pl.name)}
+                        <tr>
+                          <td class="banned-name"><span class="player-avatar tiny">{initials(pl.name)}</span><strong>{pl.name}</strong></td>
+                          <td class="tabular">{formatDuration(pl.playtime_seconds)}</td>
+                          <td class="tabular">{pl.sessions ?? '—'}</td>
+                          <td class="date">{pl.last_seen ? formatDateTime(pl.last_seen) : '—'}</td>
+                          <td class="date">{pl.registered_at ? formatDateTime(pl.registered_at) : '—'}</td>
+                          <td class="date">{pl.activity_index || '—'}{#if pl.geolocation} · {pl.geolocation}{/if}</td>
+                        </tr>
+                      {/each}
+                    </tbody>
+                  </table>
+                </div>
+              {/if}
+            </div>
+            <div>
+              <h3>Recent Plan sessions</h3>
+              {#if plan.sessions.length === 0}
+                <div class="empty compact"><Info size={15} /><div><p>No Plan sessions recorded yet. Sessions appear here after a player joins and Plan saves the session.</p></div></div>
+              {:else}
+                <div class="table-wrap scroll-thin">
+                  <table class="ban-table plan-table">
+                    <thead><tr><th>Player</th><th>Start</th><th>Duration</th><th>World</th><th>Deaths</th></tr></thead>
+                    <tbody>
+                      {#each plan.sessions.slice(0, 20) as sess (sess.start + sess.player)}
+                        <tr>
+                          <td><strong>{sess.player}</strong><span class="source">{sess.server_name}</span></td>
+                          <td class="date">{sess.start ? formatDateTime(sess.start) : '—'}</td>
+                          <td class="tabular">{formatDuration(sess.duration_seconds)}</td>
+                          <td class="date">{sess.world || '—'}</td>
+                          <td class="tabular">{sess.deaths}</td>
+                        </tr>
+                      {/each}
+                    </tbody>
+                  </table>
+                </div>
+              {/if}
+            </div>
+          </div>
+        {/if}
+      </section>
+
+      <section class="section">
+        <div class="section-head">
+          <div>
             <h2><Ban size={15} /> Banned players</h2>
             <p class="sub">Read from the server's banned-players.json</p>
           </div>
@@ -569,6 +665,13 @@
   .session-times small { color: var(--faint); font-size: 10px; }
   .session-duration { color: var(--text-soft); font-size: 11px; white-space: nowrap; }
   .profile-empty { margin: 2px 0 0; color: var(--faint); font-size: 11px; line-height: 1.45; }
+  .plan-note { display: flex; align-items: flex-start; gap: 5px; margin: 0 0 8px; color: var(--muted); font-size: 11px; line-height: 1.45; }
+  .plan-note :global(svg) { flex: none; margin-top: 1px; }
+  .plan-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); gap: 14px; }
+  .plan-grid > div { min-width: 0; }
+  .plan-grid h3 { margin: 0 0 6px; font-size: 11.5px; font-weight: 610; color: var(--text-soft); }
+  .plan-table td, .plan-table th { padding: 6px 8px; font-size: 11px; }
+  .plan-table .banned-name { gap: 6px; font-size: 11px; }
   .player-main { min-width: 0; flex: 1; display: grid; gap: 2px; }
   .player-name { font-size: 13px; font-weight: 600; }
   .player-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; color: var(--faint); font-size: 10.5px; }
@@ -608,6 +711,7 @@
     .profiles-layout { grid-template-columns: 1fr; }
     .profile-list { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); max-height: 180px; }
     .profile-facts { grid-template-columns: 1fr; }
+    .plan-grid { grid-template-columns: 1fr; }
   }
   @media (max-width: 680px) {
     .page { padding: 16px 14px 32px; }

@@ -149,6 +149,40 @@ export interface HistoryData {
   source: string;
 }
 
+export interface PlanPlayer {
+  name: string;
+  playtime_seconds: number;
+  sessions: number | null;
+  last_seen: string | null;
+  registered_at: string | null;
+  activity_index: string;
+  geolocation: string;
+}
+
+export interface PlanSession {
+  player: string;
+  start: string | null;
+  end: string | null;
+  duration_seconds: number;
+  world: string;
+  server_name: string;
+  deaths: number;
+  mob_kills: number;
+  online: boolean;
+}
+
+export interface PlanData {
+  server: ServerRow;
+  permissions: Permissions;
+  detected: boolean;
+  available: boolean;
+  reason: string;
+  players: PlanPlayer[];
+  sessions: PlanSession[];
+  server_uuid: string | null;
+  source_url: string | null;
+}
+
 export interface TelemetryGc {
   name: string;
   count: number;
