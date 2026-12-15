@@ -1,143 +1,108 @@
-[![Crafty Logo](app/frontend/static/assets/images/logo_long.svg)](https://craftycontrol.com)
-# Crafty Controller 4.11.1
-> Python based Control Panel for your Minecraft Server
+# Mallard
 
-## What is Crafty Controller?
-Crafty Controller is a Minecraft Server Control Panel / Launcher. The purpose
-of Crafty Controller is to launch a Minecraft Server in the background and present
-a web interface for the server administrators to interact with their servers. Crafty
-is compatible with Docker, Linux, Windows.
+Mallard is a self-hosted Minecraft server manager for one operator and a small group of friends. This repository is an independently branded derivative of **Crafty Controller 4** with a new Svelte 5 web interface served by the same Python backend on the same origin.
 
-## Documentation
-Documentation available on [Crafty Docs](https://docs.craftycontrol.com)
+> **Derivative notice.** Based on Crafty Controller **v4.11.1** (`c5c08effa959d570075f951a364216ebd658ca22`, 18 November 2026), imported from [gitlab.com/crafty-controller/crafty-4](https://gitlab.com/crafty-controller/crafty-4) on 15 December 2026. Mallard modifies and extends that work on 15 December 2026 under the GNU General Public License v3.0. See [`docs/mallard/PROVENANCE.md`](docs/mallard/PROVENANCE.md) for exact provenance, license review and modifications, and [`docs/mallard/UPSTREAM_README.md`](docs/mallard/UPSTREAM_README.md) for the preserved upstream README.
 
-## Meta
-Project Homepage - https://craftycontrol.com
+Crafty Controller is © its respective authors and contributors; the original project and documentation live at [craftycontrol.com](https://craftycontrol.com) and [gitlab.com/crafty-controller/crafty-4](https://gitlab.com/crafty-controller/crafty-4). Mallard's duck mark, interface, local command catalogue and bridge boundary are original to this derivative. Legacy Crafty pages, assets and branding remain in place solely to keep the original administration workflows accessible.
 
-Discord Server - https://discord.gg/9VJPhCE
+## What works in this build (Item 107, first vertical slice)
 
-Git Repository - https://gitlab.com/crafty-controller/crafty-4
+Mallard is served at **`/mallard/`** by the Crafty Python backend (Tornado) on the same HTTPS origin as the preserved legacy panel. The compiled frontend is plain static HTML/CSS/JS; Node.js is only needed to build it.
 
-Docker Hub - [arcadiatechnology/crafty-4](https://hub.docker.com/r/arcadiatechnology/crafty-4)
+- **Sign-in and server isolation** — Mallard uses Crafty's session cookie and `/api/v2/auth/login/`. Every new `/api/v3/mallard/*` route and `/ws/mallard` checks access and per-server permissions on the server: `Commands`, `Terminal`, `Logs`, `Backup`, `Files`, `Config`, `Players`, `Schedule`. Roles are enforced by the backend, not just hidden in the UI.
+- **Overview** — reachability, online players and real names from the live Crafty ping sample, process CPU/memory, host snapshot, latest recorded backup state, active alerts derived from real state, real Crafty time-series samples in an aligned ECharts timeline (`15m`, `1h`, `6h`, `24h`), recent console lines, and honest offline/empty states. TPS/MSPT are explicitly shown as **Not reported** because Crafty's ping does not provide them; no value is invented.
+- **Console** — live WebSocket log stream with reconnect/backoff and resync, bounded history (1000 lines client, bounded server tail), windowed rendering (only visible rows), local search, severity filters, pause/jump-to-latest, copy, and disabled submission while the server is offline or the live stream is disconnected.
+- **Contextual local command completion** — VS Code-like dropdown with syntax, summary, active argument and origin (`Vanilla`, `Paper`, `local`, selector). Supports `ga` → `gamemode`/`gamerule`/`defaultgamemode`, `gamemode ` → modes, `gamemode creative ` → real online players + selectors, `whitelist add Al` → matching player, namespaced commands, quoted arguments and replacement of only the current token. Arrow keys move, **Tab** accepts, **Escape** dismisses, **Enter** accepts a selected suggestion without sending, and **Ctrl/Cmd+Enter** or the **Send** button is the explicit submit. With the dropdown closed, ↑/↓ navigate bounded in-memory history; sensitive command names are kept out of completion/history storage. Unknown/plugin commands stay freely typable and are never executed to discover suggestions.
+- **Players** — real online list from Crafty's live ping, operator badges from `ops.json`, banned list from `banned-players.json`, and authorized moderation (Op/Deop, Kick/Ban with reason, Unban) through `/api/v3/mallard/servers/{id}/players/action`; requires both `Players` and `Commands` permissions and a running server. Session history/playtime remain honestly marked as not collected yet.
+- **Performance** — real aligned ECharts timeline of process CPU %, process memory % and players across `15m/1h/6h/24h`, current metrics, separate host snapshot, and recent warnings/errors with an explicit scope note; TPS/MSPT, GC, entities and chunks are shown as not reported/collected rather than invented.
+- **Backups** — real Crafty policies/archives, run a backup now (with confirmation and live progress), download archives through Crafty's preserved route, and restore only when the server is stopped (strong confirmation; restores the server directory). Policy editing remains available in the preserved Crafty page. Overview's latest backup now reflects the real newest archive.
+- **Command palette** — Ctrl+K (Cmd+K on macOS) or the header search button opens the palette. It searches pages, servers, real online players, actions and preferences, shows target server/context/shortcuts, and supports `lag 15m`, `console survival`, `player Alex`, `backup now` (real policy confirmation and run), `restart`/`stop` with a confirmation that names the target server and affected players. File management and policy editing remain honest links to the preserved Crafty pages. Every action still goes through authorized backend routes.
+- **Finished interface** — compact fixed Linear-inspired layout, Inter and JetBrains Mono bundled locally, original duck mark, graphite/emerald palette, Lucide icons, first-class light/dark themes persisted per browser, responsive navigation and console (tested at 390×844), reduced-motion support and visible keyboard focus. Legacy Crafty navigation remains available from the sidebar (`Files`, `Schedules`, `Crafty panel`).
+- **Paper bridge boundary + enhanced mode client** — `app/classes/mallard/bridge.py` implements the optional loopback HTTP client for the future Mallard Bridge plugin with token kept backend-side, short timeouts, health cache and sequenced non-blocking fallback; `docs/mallard/BRIDGE.md` records the protocol. With no bridge configured (default), `NullBridgeProvider` reports Basic mode / "Paper bridge not installed" and nothing is faked. The Java plugin artifact itself is not bundled yet.
+- **Preserved OpenMetrics** — Crafty's authenticated `/metrics/`, `/metrics/host/` and `/metrics/servers/{serverID}/` endpoints remain untouched and were verified against the running test instance (see test report).
 
-<br>
+The approved product specification is [`MALLARD.md`](MALLARD.md); the function inventory and next-stage gaps are in [`docs/mallard/INVENTORY.md`](docs/mallard/INVENTORY.md).
 
-## Basic Docker Usage 🐳
+## Quick start (local, no Docker)
 
-With `Crafty Controller 4.0` we have focused on building our DevOps Principles, implementing build automation, and securing our containers, with the hopes of making our Container user's lives abit easier.
+Tested on Windows 11 with Python 3.14.5, Node 24.16 (build only) and Java 21 for a disposable Paper 1.21.4 server. Crafty itself supports Python 3.9+.
 
-### - Two big changes you will notice is:
-- We now provide pre-built images for you guys.
-- Containers now run as non-root, using practices used by OpenShift & Kubernetes (root group perms).
+### 1. Build the frontend (Node is build-time only)
 
-
-> __**⚠ 🔻WARNING: [WSL/WSL2 | WINDOWS 11 | DOCKER DESKTOP]🔻**__ <br>
- BE ADVISED! Upstream is currently broken for Minecraft running on **Docker under WSL/WSL2, Windows 11 / DOCKER DESKTOP!** <br>
- On '**Stop**' or '**Restart**' of the MC Server, there is a 90% chance the World's Chunks will be shredded irreparably! <br>
- Please only run Docker on Linux, If you are using Windows we have a portable installs found here: [Latest-Stable](https://gitlab.com/crafty-controller/crafty-4/-/releases), [Latest-Development](https://gitlab.com/crafty-controller/crafty-4/-/jobs/artifacts/dev/download?job=win-dev-build)
-
-----
-
-### - To get started with docker 🛫
-All you need to do is pull the image from this git repository's registry.
-This is done by using `'docker-compose'` or `'docker run'` (You don't need to clone the Repository and build, like in 3.x ).
-
-If you have a config folder already from previous local installation or _docker setup_*, the image should mount this volume and fix the permission as required, if no config present then it will populate its own config folder for you. <br> <br>
-As the Dockerfile uses the permission structure of `crafty:root` **internally** there is no need to worry about matching the `UID` or `GID` on the host system :)
-
-<br>
-
-### - Using the registry image 🌎
-The provided image supports both `arm64` and `amd64` out the box, if you have issues though you can build it yourself with the `compose` file in `docker/`.
-
-The image is located at: `registry.gitlab.com/crafty-controller/crafty-4:latest` or `arcadiatechnology/crafty-4`
-| Branch             | Status                                                                |
-| ----------------- | ------------------------------------------------------------------ |
-| :latest | [![pipeline status](https://gitlab.com/crafty-controller/crafty-4/badges/master/pipeline.svg)](https://gitlab.com/crafty-controller/crafty-4/-/commits/master) |
-| :dev | [![pipeline status](https://gitlab.com/crafty-controller/crafty-4/badges/dev/pipeline.svg)](https://gitlab.com/crafty-controller/crafty-4/-/commits/dev)
-
-<br>
-
-**Here are some example methods for getting started🚀:**
-
-### **docker-compose.yml:**
-```sh
-# Make your compose file
-$ vim docker-compose.yml
-```
-```yml
-services:
-  crafty:
-    container_name: crafty_container
-    image: registry.gitlab.com/crafty-controller/crafty-4:latest
-    restart: always
-    environment:
-      - TZ=Etc/UTC
-    ports:
-      - "5520-5550:5520-5550/udp" # Hytale
-      - "8000:8000" # HTTP
-      - "8443:8443" # HTTPS
-      - "8123:8123" # DYNMAP
-      - "19132:19132/udp" # BEDROCK
-      - "25500-25600:25500-25600" # MC SERV PORT RANGE
-    volumes:
-      - ./docker/backups:/crafty/backups
-      - ./docker/logs:/crafty/logs
-      - ./docker/servers:/crafty/servers
-      - ./docker/config:/crafty/app/config
-      - ./docker/import:/crafty/import
-```
-```sh
-$ docker-compose up -d && docker-compose logs -f
-```
-<br>
-
-### **docker run:**
-```sh
-$ docker run \
-	--name crafty_container \
-	--detach \
-	--restart always \
-	-P 5520-5550:5520-5550/udp \
-	-p 8000:8000 \
-	-p 8443:8443 \
-	-p 8123:8123 \
-	-p 19132:19132/udp \
-	-p 25500-25600:25500-25600 \
-	-e TZ=Etc/UTC \
-	-v "/$(pwd)/docker/backups:/crafty/backups" \
-	-v "/$(pwd)/docker/logs:/crafty/logs" \
-	-v "/$(pwd)/docker/servers:/crafty/servers" \
-	-v "/$(pwd)/docker/config:/crafty/app/config" \
-	-v "/$(pwd)/docker/import:/crafty/import" \
-	registry.gitlab.com/crafty-controller/crafty-4:latest
+```powershell
+Set-Location mallard\frontend
+npm ci
+npm run check
+npm run build
 ```
 
-### **Building from the cloned repository:**
+`npm run build` writes the compiled SPA into `app/frontend/static/mallard/` (ignored by Git). The Python backend serves it directly; no Node process runs in production.
 
-If you are building from `docker-compose` you can find the compose file in `./docker/docker-compose.yml` just `cd` to the docker directory and `docker-compose up -d`
+### 2. Run Mallard in a disposable profile
 
-If you'd rather not use `docker-compose` you can use the following `docker run` in the directory where the *Dockerfile* is:
-```sh
-# REMEMBER, Build your image first!
-$ docker build . -t crafty
+Crafty treats its working directory as the runtime root and writes `app/config/`, `logs/`, `servers/`, `backups/` and `temp/` there. To keep runtime data and secrets out of the source checkout, run from a throwaway copy and use a separate virtual environment:
 
-$ docker run \
-	--name crafty_container \
-	--detach \
-	--restart always \
-	-P 5520-5550:5520-5550/udp \
-	-p 8000:8000 \
-	-p 8443:8443 \
-	-p 8123:8123 \
-	-p 19132:19132/udp \
-	-p 25500-25600:25500-25600 \
-	-e TZ=Etc/UTC \
-	-v "/$(pwd)/docker/backups:/crafty/backups" \
-	-v "/$(pwd)/docker/logs:/crafty/logs" \
-	-v "/$(pwd)/docker/servers:/crafty/servers" \
-	-v "/$(pwd)/docker/config:/crafty/app/config" \
-	-v "/$(pwd)/docker/import:/crafty/import" \
-	crafty
+```powershell
+$repo = "C:\Users\Conta\OneDrive\Documentos\Projetos\Mallard"
+$profile = Join-Path $env:TEMP "mallard-profile"
+$venv = Join-Path $env:TEMP "mallard-venv"
+
+New-Item -ItemType Directory -Force $profile | Out-Null
+Copy-Item "$repo\*" $profile -Recurse -Force -Exclude ".git", "node_modules"
+py -m venv $venv
+& "$venv\Scripts\python.exe" -m pip install -r "$profile\requirements.txt"
+
+Set-Location $profile
+& "$venv\Scripts\python.exe" main.py -d
 ```
-A fresh build will take several minutes depending on your system, but will be rapid thereafter.
+
+Open **`https://127.0.0.1:8443/mallard/`** (the local backend uses a self-signed certificate). On a fresh profile Crafty creates the initial `admin` account and writes its generated password to `$profile\app\config\default-creds.txt`; sign in with that password in Mallard's own sign-in screen. The legacy Crafty sign-in remains at `/login` and the legacy panel at `/panel/dashboard`.
+
+To use a different panel port, edit `https_port` in `$profile\app\config\config.json` before starting (e.g. `8543`) and open the matching URL. Do not expose the management port publicly; the reference deployment keeps it private.
+
+### 3. Create a local test game server (disposable only)
+
+Create a Minecraft Java server in Crafty (legacy wizard or API) or import a small Paper jar. For the recorded test run we used **Paper 1.21.4 build 232** (`sha256 5ee4f542f628a14c644410b08c94ea42e772ef4d29fe92973636b6813d4eaffc`) in a throwaway offline-mode profile, with the Minecraft EULA explicitly accepted by the operator **for that disposable server only** (`eula=true` written manually in its server folder). Mallard does **not** add EULA auto-acceptance; Crafty's normal operator-driven flow is preserved and no EULA is accepted on anyone else's behalf.
+
+When the server is running, its real log lines and ping sample appear in Mallard. No demo fixtures, fake players or fallback production data are shipped: a server with no players shows an honest empty state, and an offline server shows offline/unavailable states.
+
+## Verification
+
+Evidence, screenshots, test scripts and raw outputs are in [`docs/mallard/evidence/`](docs/mallard/evidence/) and summarized in [`docs/mallard/TEST-REPORT.md`](docs/mallard/TEST-REPORT.md).
+
+```powershell
+# Frontend types/check and production build
+Set-Location mallard\frontend
+npm run check
+npm run build
+
+# Upstream Crafty backend regression suite (run inside the disposable profile copy)
+& "$venv\Scripts\python.exe" -m pytest -q
+
+# Mallard E2E / lifecycle / benchmark scripts (Playwright for Python + Chrome)
+# See docs/mallard/evidence/scripts/*.py and docs/mallard/TEST-REPORT.md
+```
+
+Recorded results: frontend type check **0 errors**, production build succeeded; upstream pytest **207 passed**; core Playwright suite **84/84**, lifecycle/offline/full-backend-restart/reconnect **15/15**, Players/Performance/Backups/moderation/restore parity **39/39**, Mallard Bridge protocol/timeout/permission suite **14/14** against a local test double; OpenMetrics checks recorded in `evidence/metrics.out`.
+
+## Layout
+
+| Path | Purpose |
+| --- | --- |
+| `app/classes/mallard/` | Mallard backend modules: `catalog.py` (version-aware local command index), `bridge.py` (future Paper bridge contract) |
+| `app/classes/web/mallard_handlers.py` | Authenticated Mallard page, `/api/v3/mallard/*` API and `/ws/mallard` live socket |
+| `app/classes/web/tornado_handler.py` | Route registration alongside preserved Crafty handlers |
+| `mallard/frontend/` | Svelte 5 + TypeScript + Vite + Tailwind source (Node build-time only) |
+| `app/frontend/static/mallard/` | Generated frontend build (ignored by Git; produced by `npm run build`) |
+| `docs/mallard/` | Provenance, inventory, test report, bridge protocol and evidence |
+| `MALLARD.md` | Approved product specification (unchanged) |
+| Rest of repository | Preserved Crafty Controller 4.11.1 backend and legacy frontend |
+
+## License and credit
+
+Mallard is distributed under **GNU GPL v3.0** — see [`LICENSE`](LICENSE) and [`NOTICE.md`](NOTICE.md). It is based on Crafty Controller 4; credit and links to the original project are retained in the README, the in-app **About & licenses** dialog and the preserved upstream files. Third-party frontend packages (Inter and JetBrains Mono under SIL OFL, Lucide under ISC, Apache ECharts under Apache-2.0, Svelte under MIT, Tailwind under MIT) are recorded in `docs/mallard/PROVENANCE.md`.
+
+## Current limits (next stage of the same item)
+
+Mallard now covers Overview, Console (Basic + optional Enhanced bridge protocol), Players (online/ops/bans + moderation), Performance (real timeline + warnings) and Backups (run/download/restore), with OpenMetrics preserved and verified. Still next: file manager, schedules, full config/update center, users/roles/settings pages, backup policy editing, Plan/spark integrations, Windows tray, selective Rust components, log/metric retention and the Java Mallard Bridge plugin artifact. These gaps and the preserved legacy routes are tracked in [`docs/mallard/INVENTORY.md`](docs/mallard/INVENTORY.md).

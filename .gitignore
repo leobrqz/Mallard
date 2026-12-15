@@ -43,3 +43,8 @@ lang_sort.txt
 app/migrations/status
 /.vs
 
+
+# Mallard frontend dependencies and compiled assets (built with npm)
+/mallard/frontend/node_modules/
+/mallard/frontend/.vite/
+/app/frontend/static/mallard/

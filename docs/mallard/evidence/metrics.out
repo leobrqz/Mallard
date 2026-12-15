@@ -1,0 +1,34 @@
+panel 200 text/plain; version=0.0.4; charset=utf-8 1229 ['python_gc_objects_collected_total{generation="0"} 2320.0', 'python_gc_objects_collected_total{generation="1"} 258.0']
+host 200 text/plain; version=0.0.4; charset=utf-8 169 ['CPU_Usage 5.93', 'Mem_Usage 54.8']
+server 200 text/plain; version=0.0.4; charset=utf-8 638 ['CPU_Usage{server_id="6063880d-1ff5-4616-95ac-601fd7c190da"} 0.0', 'Mem_Usage{server_id="6063880d-1ff5-4616-95ac-601fd7c190da"} 3.0']
+viewer_panel 200
+viewer_host 403
+viewer_server 200
+f-8",
+    "bytes": 169,
+    "sample": [
+      "CPU_Usage 5.93",
+      "Mem_Usage 54.8"
+    ]
+  },
+  "server": {
+    "status": 200,
+    "content_type": "text/plain; version=0.0.4; charset=utf-8",
+    "bytes": 638,
+    "sample": [
+      "CPU_Usage{server_id=\"6063880d-1ff5-4616-95ac-601fd7c190da\"} 0.0",
+      "Mem_Usage{server_id=\"6063880d-1ff5-4616-95ac-601fd7c190da\"} 3.0",
+      "Minecraft_Version_info{server_id=\"6063880d-1ff5-4616-95ac-601fd7c190da\",version=\"Paper 1.21.4\"} 1.0",
+      "online_players{server_id=\"6063880d-1ff5-4616-95ac-601fd7c190da\"} 2.0"
+    ]
+  },
+  "viewer_panel": {
+    "status": 200
+  },
+  "viewer_host": {
+    "status": 403
+  },
+  "viewer_server": {
+    "status": 200
+  }
+}

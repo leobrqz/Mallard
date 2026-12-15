@@ -1,0 +1,81 @@
+PASS Players page lists both real online players :: ['Steve', 'Alex']
+PASS Players page marks real operator Alex from ops.json
+PASS Players page reads real empty banned list
+PASS Op confirmation names target and player
+PASS Op command updates ops.json and UI :: S
+Steve
+Online
+OPERATOR
+Deop
+Kick
+Ban
+PASS Deop command removes operator from Steve
+PASS Ban dialog asks for optional reason
+PASS Ban command adds Steve to banned-players.json list :: PLAYER	REASON	BANNED	ACTION
+
+S
+Steve
+	Griefing test	2026-12-15 12:00:33
+by Server
+	
+Unban
+PASS Ban reason and source shown from banned-players.json :: PLAYER	REASON	BANNED	ACTION
+
+S
+Steve
+	Griefing test	2026-12-15 12:00:33
+by Server
+	
+Unban
+PASS Banned player disappears from online list
+PASS Unban removes Steve from banned list
+PASS Performance page renders real ECharts canvas
+PASS Performance page honest about unavailable TPS/MSPT/GC
+PASS Performance page shows real host snapshot
+PASS Performance range switch updates URL and stays usable
+PASS Performance shows warnings/errors section with honest scope
+PASS Backups page lists real Crafty policy :: Default Backup
+PASS Backups page lists real existing archives :: 2026-12-15_11-40-37.zip
+PASS Palette backup now is wired to Backups API :: Run backup now
+Choose the backup policy and confirm the target server
+Survival
+Mallard
+PASS Palette backup now opens policy confirmation :: Run Default Backup?
+
+Target · Survival
+
+Crafty will archive the server directory now using this backup policy.
+
+Policy ·
+PASS Backup run shows progress banner
+PASS Real Crafty backup archive appears in table :: ARCHIVE	SIZE	CREATED	ACTIONS
+2026-12-15_12-00-45.zip	181.6MB	15 de dez., 12:00:47 LATEST just now	
+Download 
+Restore
+2026-12-15_11-40-37.zip	236.7MB	15 de dez., 11:40:37 20m ago	
+D
+PASS Archive filename is a timestamped zip :: 2026-12-15_12-00-45.zip
+PASS Archive downloads through Crafty backup route :: (200, 196046520)
+PASS Overview latest backup reflects real archive :: Latest backup
+2026-12-15_12-00-45.zip
+Default Backup · 187.2MB · 15 de dez., 12:00:48
+PASS Overview no longer shows no-backup alert
+PASS Restore button enabled when server is stopped
+PASS Restore confirmation warns about replacing server directory :: Restore 2026-12-15_12-00-45.zip?
+
+Target · Survival
+
+The server directory will be replaced with the contents of this archive. Stop any players first; 
+PASS Restore restored server files on disk (server.jar, world, eula) :: ['.crafty', 'banned-ips.json', 'banned-players.json', 'bukkit.yml', 'cache', 'commands.yml', 'config', 'crafty_managed.txt', 'eula.txt', 'help.yml', 'libraries', 'logs']
+PASS Server starts successfully after restore
+PASS no page errors during parity test
+PASS viewer players read: online visible, banned hidden by permission :: (200, [], False)
+PASS viewer moderation action rejected 403 :: (403, '{"status":"error","error":"NOT_AUTHORIZED","error_data":"Permission Er')
+PASS viewer backups endpoint denied 403 (no Backup permission) :: (403, '{"status":"error","error":"NOT_AUTHORIZED","error_data":"Permission Er')
+PASS viewer backup run rejected 403 :: 403
+PASS operator players read: online visible, banned hidden by permission :: (200, [], False)
+PASS operator moderation action rejected 403 :: (403, '{"status":"error","error":"NOT_AUTHORIZED","error_data":"Permission Er')
+PASS operator backups endpoint denied 403 (no Backup permission) :: (403, '{"status":"error","error":"NOT_AUTHORIZED","error_data":"Permission Er')
+PASS operator backup run rejected 403 :: 403
+
+TOTAL 39 PASS 39 FAIL 0

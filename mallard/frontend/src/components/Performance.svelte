@@ -1,0 +1,306 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import {
+    Activity,
+    AlertTriangle,
+    ArrowRight,
+    Clock3,
+    Cpu,
+    Gauge,
+    Info,
+    LoaderCircle,
+    MemoryStick,
+    RefreshCw,
+    TerminalSquare,
+    Users
+  } from '@lucide/svelte';
+  import PerformanceChart from './PerformanceChart.svelte';
+  import { api } from '../lib/api';
+  import { navigate, updateQuery } from '../lib/router.svelte';
+  import { themeState } from '../lib/theme.svelte';
+  import type { OverviewData, ServerRow } from '../lib/types';
+  import { bytes, formatTime, parseLogLevel, relativeTime } from '../lib/format';
+
+  let {
+    server,
+    serverId,
+    range,
+    onRefresh
+  }: {
+    server: ServerRow | null;
+    serverId: string;
+    range: string;
+    onRefresh: () => Promise<void> | void;
+  } = $props();
+
+  let data = $state<OverviewData | null>(null);
+  let loading = $state(true);
+  let error = $state('');
+  let pollTimer: number | null = null;
+
+  const ranges = [
+    { key: '15m', label: '15m' },
+    { key: '1h', label: '1h' },
+    { key: '6h', label: '6h' },
+    { key: '24h', label: '24h' }
+  ];
+
+  async function load(silent = false) {
+    if (!silent) loading = true;
+    try {
+      const next = await api<OverviewData>(`/servers/${serverId}/overview?range=${range}`);
+      data = next;
+      error = '';
+    } catch (err) {
+      if (!data) error = err instanceof Error ? err.message : 'Could not load performance data';
+    } finally {
+      loading = false;
+    }
+  }
+
+  $effect(() => {
+    serverId;
+    range;
+    load();
+  });
+
+  function onServerChanged(e: Event) {
+    if ((e as CustomEvent<string>).detail === serverId) setTimeout(() => load(true), 900);
+  }
+
+  onMount(() => {
+    pollTimer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') load(true);
+    }, 10000);
+    window.addEventListener('mallard-server-changed', onServerChanged);
+    return () => {
+      if (pollTimer) window.clearInterval(pollTimer);
+      window.removeEventListener('mallard-server-changed', onServerChanged);
+    };
+  });
+
+  const stats = $derived(data?.stats ?? null);
+  const running = $derived(Boolean(stats?.running));
+  const points = $derived(data?.history.points ?? []);
+  const name = $derived(data?.server.name ?? server?.name ?? 'Server');
+  const warningLines = $derived.by(() => {
+    const lines = data?.recent_logs ?? [];
+    return lines
+      .map((text) => ({ text, level: parseLogLevel(text) }))
+      .filter((l) => l.level === 'warn' || l.level === 'error')
+      .slice(-12);
+  });
+
+  function setRange(next: string) {
+    updateQuery({ range: next }, true);
+  }
+</script>
+
+<svelte:head><title>{name} · Performance · Mallard</title></svelte:head>
+
+<div class="page-scroll scroll-thin">
+  <div class="page">
+    <header class="page-head">
+      <div>
+        <div class="title-line">
+          <h1>Performance</h1>
+          <span class="pill">{name}</span>
+          <span class="pill" class:pill-ok={running} class:pill-warn={!running}>{running ? 'Online' : 'Offline'}</span>
+        </div>
+        <p class="head-sub">
+          Real Crafty server statistics · process CPU, memory and players aligned on one time axis
+          {#if stats?.sampled_at}<span class="dot-sep">·</span> last sample {relativeTime(stats.sampled_at)}{/if}
+        </p>
+      </div>
+      <div class="head-actions">
+        <button class="icon-btn" onclick={() => load(true)} aria-label="Refresh performance" title="Refresh">
+          <RefreshCw size={15} class={loading ? 'spin' : ''} />
+        </button>
+        <button class="btn" onclick={() => navigate(`/mallard/servers/${serverId}/console`)}>
+          <TerminalSquare size={13} /> Open console
+        </button>
+      </div>
+    </header>
+
+    {#if error && !data}
+      <div class="state-box" role="alert"><AlertTriangle size={17} /><div><strong>Could not load performance data</strong><p>{error}</p></div></div>
+    {:else if loading && !data}
+      <div class="loading"><LoaderCircle size={17} class="spin" /> Loading performance samples…</div>
+    {:else if data}
+      <section class="metrics" aria-label="Current performance snapshot">
+        <div class="metric">
+          <span class="label"><Cpu size={12} /> Process CPU</span>
+          <span class="value tabular">{stats?.available ? `${stats.cpu?.toFixed(1) ?? '0'}%` : '—'}</span>
+          <span class="sub">Crafty process sample</span>
+        </div>
+        <div class="metric">
+          <span class="label"><MemoryStick size={12} /> Process memory</span>
+          <span class="value tabular">{stats?.available ? bytes(stats.mem_bytes) : '—'}</span>
+          <span class="sub">{stats?.available ? `${stats.mem_percent?.toFixed(1) ?? '0'}% of host RAM` : 'No sample'}</span>
+        </div>
+        <div class="metric">
+          <span class="label"><Users size={12} /> Players</span>
+          <span class="value tabular">{running ? `${stats?.online ?? 0} / ${stats?.max ?? 0}` : '—'}</span>
+          <span class="sub">{running ? 'From live ping' : 'Unavailable offline'}</span>
+        </div>
+        <div class="metric">
+          <span class="label"><Gauge size={12} /> TPS / MSPT</span>
+          <span class="value muted">Not reported</span>
+          <span class="sub">Requires Paper telemetry</span>
+        </div>
+        <div class="metric">
+          <span class="label"><Activity size={12} /> GC · entities · chunks</span>
+          <span class="value muted">Not collected</span>
+          <span class="sub">Next stage with retention store</span>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-head">
+          <div>
+            <h2><Activity size={15} /> Performance timeline</h2>
+            <p class="sub">
+              Process CPU %, process memory % (left axis) and players online (right axis). Missing samples stay as gaps, never zero.
+            </p>
+          </div>
+          <div class="range-tabs" role="tablist" aria-label="Timeline range">
+            {#each ranges as r (r.key)}
+              <button class="range-tab" class:active={range === r.key} role="tab" aria-selected={range === r.key} onclick={() => setRange(r.key)}>{r.label}</button>
+            {/each}
+          </div>
+        </div>
+        {#if points.length === 0}
+          <div class="empty">
+            <Activity size={18} />
+            <div>
+              <strong>No samples in this range yet</strong>
+              <p>Crafty records a server sample every 30 seconds while the backend runs. The timeline fills after the next sample.</p>
+            </div>
+          </div>
+        {:else}
+          <div class="chart-box">
+            <PerformanceChart {points} theme={themeState.theme} {range} />
+          </div>
+          <p class="chart-note">
+            <Clock3 size={12} /> {points.length} samples · {ranges.find((r) => r.key === range)?.label ?? range} · source: Crafty server statistics
+            {#if stats?.stale}<span class="stale">· latest sample is stale</span>{/if}
+          </p>
+        {/if}
+      </section>
+
+      <div class="two-col">
+        <section class="section">
+          <div class="section-head">
+            <div>
+              <h2><AlertTriangle size={15} /> Recent warnings and errors</h2>
+              <p class="sub">From Crafty's recent console buffer ({data.recent_logs.length} lines) — full log/metric correlation needs the retention store.</p>
+            </div>
+            <button class="link-btn" onclick={() => navigate(`/mallard/servers/${serverId}/console`)}>Open console <ArrowRight size={13} /></button>
+          </div>
+          {#if warningLines.length === 0}
+            <div class="empty compact">
+              <Info size={16} />
+              <div><strong>No warning or error lines in the recent buffer</strong><p>New warnings will appear here on the next refresh.</p></div>
+            </div>
+          {:else}
+            <div class="event-list mono scroll-thin">
+              {#each warningLines as line, i (i)}
+                <div class="event-row" class:error={line.level === 'error'} class:warn={line.level === 'warn'}>
+                  <span class="event-tag">{line.level}</span>
+                  <span class="event-text">{line.text}</span>
+                </div>
+              {/each}
+            </div>
+          {/if}
+        </section>
+
+        <section class="section side">
+          <div class="section-head">
+            <div>
+              <h2><MemoryStick size={15} /> Host snapshot</h2>
+              <p class="sub">Host values are kept separate from the Java process</p>
+            </div>
+          </div>
+          {#if data.host}
+            <dl class="host">
+              <div><dt>Host CPU</dt><dd class="tabular">{data.host.cpu_usage !== null ? `${data.host.cpu_usage}%` : '—'} <span>{data.host.cpu_cores ?? '—'} cores</span></dd></div>
+              <div><dt>Host memory</dt><dd class="tabular">{data.host.mem_percent !== null ? `${data.host.mem_percent}%` : '—'} <span>{data.host.mem_usage ?? '—'} / {data.host.mem_total ?? '—'}</span></dd></div>
+              <div><dt>Last host sample</dt><dd class="tabular">{formatTime(data.host.sampled_at)}</dd></div>
+            </dl>
+          {:else}
+            <div class="empty compact"><Info size={16} /><div><strong>No host statistics yet</strong><p>Crafty has not recorded a host sample.</p></div></div>
+          {/if}
+        </section>
+      </div>
+    {/if}
+  </div>
+</div>
+
+<style>
+  .page-scroll { height: 100%; overflow-y: auto; overflow-x: hidden; }
+  .page { max-width: 1180px; margin: 0 auto; padding: 22px 26px 40px; }
+  .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding-bottom: 16px; }
+  .title-line { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+  h1 { margin: 0 4px 0 0; font-size: 21px; line-height: 1.2; font-weight: 630; letter-spacing: -0.03em; }
+  .head-sub { margin: 5px 0 0; color: var(--muted); font-size: 12px; }
+  .dot-sep { margin: 0 6px; color: var(--faint); }
+  .head-actions { display: flex; align-items: center; gap: 7px; flex: none; }
+  .metrics { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); margin-bottom: 22px; }
+  .metric { display: grid; gap: 3px; padding: 12px 14px 12px 0; margin-right: 14px; border-right: 1px solid var(--border); min-width: 0; }
+  .metric:last-child { border-right: none; margin-right: 0; padding-right: 0; }
+  .label { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11px; font-weight: 550; white-space: nowrap; }
+  .value { font-size: 18px; line-height: 1.25; font-weight: 610; letter-spacing: -0.025em; white-space: nowrap; }
+  .value.muted { color: var(--muted); font-size: 14px; font-weight: 540; }
+  .sub { color: var(--faint); font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .section { padding-bottom: 22px; }
+  .section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+  h2 { display: flex; align-items: center; gap: 7px; margin: 0; font-size: 13px; font-weight: 620; letter-spacing: -0.01em; }
+  h2 :global(svg) { color: var(--muted); }
+  .sub { margin: 3px 0 0; color: var(--muted); font-size: 11.5px; white-space: normal; }
+  .range-tabs { display: inline-flex; padding: 2px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-elevated); flex: none; }
+  .range-tab { height: 23px; padding: 0 8px; border: none; border-radius: 5px; background: transparent; color: var(--muted); font-size: 11px; font-weight: 570; font-variant-numeric: tabular-nums; }
+  .range-tab:hover { color: var(--text); }
+  .range-tab.active { background: var(--surface-active); color: var(--text); box-shadow: inset 0 0 0 1px var(--border-strong); }
+  .chart-box { border: 1px solid var(--border); border-radius: 9px; background: var(--surface); padding: 12px 10px 6px; }
+  .chart-note { display: flex; align-items: center; gap: 5px; margin: 7px 0 0; color: var(--faint); font-size: 10.5px; }
+  .stale { color: var(--warn); }
+  .two-col { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 24px; }
+  .side { border-left: 1px solid var(--border); padding-left: 22px; }
+  .event-list { border: 1px solid var(--border); border-radius: 8px; background: var(--bg-elevated); max-height: 230px; overflow: auto; padding: 5px 0; font-size: 11.5px; line-height: 1.6; }
+  .event-row { display: flex; gap: 9px; padding: 2px 10px; color: var(--log-info); white-space: pre; min-width: max-content; }
+  .event-tag { width: 38px; flex: none; font-size: 9.5px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.05em; }
+  .event-row.warn { color: var(--log-warn); }
+  .event-row.error { color: var(--log-error); }
+  .host { margin: 0; display: grid; gap: 10px; }
+  .host div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 12px; }
+  .host dt { color: var(--muted); white-space: nowrap; }
+  .host dd { margin: 0; font-weight: 570; text-align: right; }
+  .host dd span { color: var(--faint); font-weight: 450; font-size: 11px; }
+  .empty { display: flex; align-items: flex-start; gap: 10px; padding: 18px 14px; border: 1px dashed var(--border-strong); border-radius: 8px; color: var(--muted); }
+  .empty.compact { padding: 13px 12px; }
+  .empty :global(svg) { flex: none; margin-top: 1px; }
+  .empty strong { display: block; color: var(--text-soft); font-size: 12.5px; font-weight: 600; }
+  .empty p { margin: 3px 0 0; font-size: 12px; line-height: 1.5; }
+  .link-btn { display: inline-flex; align-items: center; gap: 5px; border: none; background: transparent; padding: 0; color: var(--accent-bright); font-size: 12px; font-weight: 550; white-space: nowrap; }
+  .link-btn:hover { text-decoration: underline; text-underline-offset: 2px; }
+  .state-box { display: flex; align-items: flex-start; gap: 10px; padding: 14px; border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent); border-radius: 8px; background: var(--surface); }
+  .state-box p { margin: 3px 0 0; color: var(--muted); font-size: 12px; }
+  .loading { display: flex; align-items: center; gap: 8px; padding: 36px 0; color: var(--muted); font-size: 13px; }
+  @media (max-width: 1000px) {
+    .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .metric:nth-child(3) { border-right: none; margin-right: 0; }
+    .metric:nth-child(-n + 3) { border-bottom: 1px solid var(--border); }
+    .two-col { grid-template-columns: 1fr; }
+    .side { border-left: none; border-top: 1px solid var(--border); padding-left: 0; padding-top: 18px; }
+  }
+  @media (max-width: 680px) {
+    .page { padding: 16px 14px 32px; }
+    .page-head { flex-direction: column; gap: 10px; }
+    .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .metric { border-bottom: 1px solid var(--border); }
+    .metric:nth-child(3) { border-right: 1px solid var(--border); margin-right: 14px; }
+    .metric:nth-child(2n) { border-right: none; margin-right: 0; }
+    .metric:nth-child(n + 5) { border-bottom: none; }
+    .section-head { flex-wrap: wrap; }
+  }
+</style>

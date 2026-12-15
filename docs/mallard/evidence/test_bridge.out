@@ -1,0 +1,20 @@
+PASS Console shows Enhanced mode when bridge is connected :: Enhanced mode · Mallard Bridge
+PASS Console shows bridge command count in index label
+PASS Bridge supplies plugin command suggestions with bridge origin :: (['pluginfo', 'pluginreload', 'plugins'], ['BRIDGE', 'BRIDGE', 'PAPER'])
+PASS Bridge supplies contextual plugin arguments before local fallbacks :: ['Steve', 'Alex', '@a', '@p', '@r', '@s']
+PASS Tab accepts bridge suggestion :: 'bridgecmd Steve '
+PASS Bridge timeout is nonblocking and visibly falls back to local index :: Command input
+Local index · Paper 1.21.4
+Enhanced mode · Mallard Bridge
+Bridge timeout · local index still active
+2 players in sample
+PASS Local suggestions remain available after bridge timeout :: (['gamemode', 'gamerule', 'defaultgamemode'], ['VANILLA', 'VANILLA', 'VANILLA'])
+PASS no page errors in bridge test
+PASS Backend suggest endpoint returns bridge suggestions :: (200, '{"status":"ok","data":{"source":"bridge","suggestions":[{"value":"Steve","detail":"Live argument from bridge","source":"')
+PASS Backend suggest endpoint returns 504 on bridge timeout :: (504, '{"status":"error","error":"BRIDGE_TIMEOUT","error_data":"Mallard Bridge did not answer in time; loca')
+PASS Context includes bridge catalog command
+PASS viewer (Logs only) rejected from bridge suggest 403 :: 403
+PASS operator (Terminal+Commands) allowed bridge suggest 200 :: (200, '{"status":"ok","data":{"source":"bridge","suggestions":[{"value":"Steve","detail')
+PASS unauthenticated bridge suggest rejected 403 :: 403
+
+TOTAL 14 PASS 14 FAIL 0

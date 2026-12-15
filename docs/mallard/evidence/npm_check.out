@@ -1,0 +1,151 @@
+
+> mallard-frontend@0.1.0 check
+> svelte-check --tsconfig ./tsconfig.json
+
+Loading svelte-check in workspace: c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend
+Getting Svelte diagnostics...
+
+c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\Shell.svelte[39m:168:5
+[33mWarn[39m: `<nav>` will be treated as an HTML element unless it begins with a capital letter
+https://svelte.dev/e/component_name_lowercase (svelte)
+[36m
+    [35m<nav class="side-nav" aria-label="Workspace">
+      <div class="section-label">Workspace</div>
+      <button class="nav-item" class:active={page === 'overview'} disabled={!activeServer} onclick={() => go('overview')}>
+        <Activity size={15} />
+        <span>Overview</span>
+      </button>
+      <button class="nav-item" class:active={page === 'console'} disabled={!activeServer} onclick={() => go('console')}>
+        <TerminalSquare size={15} />
+        <span>Console</span>
+      </button>
+      <button class="nav-item" class:active={page === 'players'} disabled={!activeServer} onclick={() => go('players')}>
+        <Users size={15} />
+        <span>Players</span>
+      </button>
+      <button class="nav-item" class:active={page === 'performance'} disabled={!activeServer} onclick={() => go('performance')}>
+        <Gauge size={15} />
+        <span>Performance</span>
+      </button>
+      <button class="nav-item" class:active={page === 'backups'} disabled={!activeServer} onclick={() => go('backups')}>
+        <Archive size={15} />
+        <span>Backups</span>
+      </button>
+
+      {#if activeServer}
+        <div class="section-label second">Crafty tools</div>
+        <button class="nav-item sub" onclick={() => legacyLink('/panel/server_files')}>
+          <FileText size={14} />
+          <span>Files</span>
+        </button>
+        <button class="nav-item sub" onclick={() => legacyLink('/panel/server_schedules')}>
+          <CalendarClock size={14} />
+          <span>Schedules</span>
+        </button>
+        <a class="nav-item sub" href="/panel/dashboard">
+          <Server size={14} />
+          <span>Crafty panel</span>
+        </a>
+      {/if}
+    </nav>[36m[39m
+
+c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\Shell.svelte[39m:706:3
+[33mWarn[39m: Unused CSS selector ".muted"
+https://svelte.dev/e/css_unused_selector (svelte)
+[36m  }
+  [35m.muted[36m {
+    color: var(--muted);[39m
+
+c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\Shell.svelte[39m:709:3
+[33mWarn[39m: Unused CSS selector ".hide-mobile"
+https://svelte.dev/e/css_unused_selector (svelte)
+[36m  }
+  [35m.hide-mobile[36m {
+    display: block;[39m
+
+c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\Shell.svelte[39m:755:5
+[33mWarn[39m: Unused CSS selector ".hide-mobile"
+https://svelte.dev/e/css_unused_selector (svelte)
+[36m    }
+    [35m.hide-mobile[36m {
+      display: none;[39m
+
+c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\Login.svelte[39m:371:3
+[33mWarn[39m: Unused CSS selector ".spin"
+https://svelte.dev/e/css_unused_selector (svelte)
+[36m  }
+  [35m.spin[36m {
+    animation: spin 900ms linear infinite;[39m
+
+c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\Overview.svelte[39m:1051:3
+[33mWarn[39m: Unused CSS selector ".spin"
+https://svelte.dev/e/css_unused_selector (svelte)
+[36m  }
+  [35m.spin[36m {
+    animation: spin 900ms linear infinite;[39m
+
+c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\Console.svelte[39m:955:9
+[33mWarn[39m: noninteractive element cannot have nonnegative tabIndex value
+https://svelte.dev/e/a11y_no_noninteractive_tabindex (svelte)
+[36m      {:else}
+        [35m<div
+          class="log-scroll scroll-thin"
+          bind:this={scrollEl}
+          onscroll={onScroll}
+          tabindex="0"
+          aria-label="Server console output"
+        >
+          <div class="log-spacer" style={`height:${totalHeight}px`}>
+            {#each visibleLines as line, i (line.id)}
+              {@const idx = visibleStart + i}
+              <div
+                class="log-row level-{line.level}"
+                style={`transform: translateY(${idx * ROW_HEIGHT}px); height:${ROW_HEIGHT}px`}
+                data-level={line.level}
+              >
+                <span class="line-no tabular">{idx + 1}</span>
+                <span class="line-text mono">{line.text}</span>
+              </div>
+            {/each}
+          </div>
+        </div>[36m
+        {#if paused}[39m
+
+c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\Console.svelte[39m:1914:5
+[33mWarn[39m: Unused CSS selector ".toolbar-actions .btn span"
+https://svelte.dev/e/css_unused_selector (svelte)
+[36m    }
+    [35m.toolbar-actions .btn span[36m {
+      display: none;[39m
+
+c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\CommandPalette.svelte[39m:721:3
+[33mWarn[39m: Unused CSS selector ".search-icon"
+https://svelte.dev/e/css_unused_selector (svelte)
+[36m  }
+  [35m.search-icon[36m {
+    color: var(--muted);[39m
+
+c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\CommandPalette.svelte[39m:839:3
+[33mWarn[39m: Unused CSS selector ".row-enter"
+https://svelte.dev/e/css_unused_selector (svelte)
+[36m  }
+  [35m.row-enter[36m {
+    color: var(--accent-bright);[39m
+
+c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\ConfirmDialog.svelte[39m:144:3
+[33mWarn[39m: Unused CSS selector ".spin"
+https://svelte.dev/e/css_unused_selector (svelte)
+[36m  }
+  [35m.spin[36m {
+    animation: spin 900ms linear infinite;[39m
+
+c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\App.svelte[39m:278:3
+[33mWarn[39m: Unused CSS selector ".spin"
+https://svelte.dev/e/css_unused_selector (svelte)
+[36m  }
+  [35m.spin[36m {
+    animation: spin 900ms linear infinite;[39m
+
+====================================
+[33msvelte-check found 0 errors and 12 warnings in 7 files
+[39m

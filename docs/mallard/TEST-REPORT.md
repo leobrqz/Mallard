@@ -1,0 +1,105 @@
+# Mallard Item 107 — verification report and measurements
+
+Date: 2026-12-15 (local Windows 11). Upstream baseline: Crafty Controller `v4.11.1`, commit `c5c08effa959d570075f951a364216ebd658ca22`.
+
+## How it was tested
+
+- Isolated disposable profile copy in `%TEMP%\mallard-107\crafty`, separate venv, local HTTPS port **8443**, Crafty self-signed cert.
+- Real disposable Minecraft server managed by Crafty: **Paper 1.21.4 build 232** (SHA-256 verified), offline mode, flat world, port 25577. Real player `Alex` connected with an independent Node `minecraft-protocol` test client so player names in the overview, completion and palette came from the live Crafty ping, not fixtures.
+- Headless Chrome via Playwright for Python (`executable_path` system Chrome, isolated browser contexts/profiles per role, `ignore_https_errors`), desktop 1440×900 and phone 390×844, light and dark themes.
+- Three disposable test accounts/roles in the profile: admin (superuser), `viewer` (`Mallard Viewer`, Logs only), `operator` (role created though not separately browser-tested; admin + viewer cover superuser and restricted read-only), `outsider` (no roles).
+
+## Automated checks and results
+
+| Check | Command | Result |
+| --- | --- | --- |
+| Frontend type/Svelte check | `cd mallard/frontend && npm run check` | **0 errors** (12 non-blocking unused-CSS / a11y warnings) |
+| Frontend production build | `npm run build` | **passed**; output `app/frontend/static/mallard/` (ignored) |
+| Upstream Crafty test suite in profile copy | `python -m pytest -q` | **207 passed**, 281 warnings (10.69s) — see `evidence/pytest_upstream.out` |
+| Mallard E2E + API + roles + themes + mobile | `python test_full.py` | **84 / 84 passed** — raw output `evidence/test_full.out` |
+| Lifecycle / offline / full backend restart / reconnect | `python test_lifecycle.py` | **15 / 15 passed** — raw output `evidence/test_lifecycle.out` |
+| Players / Performance / Backups / moderation / restore parity | `python test_parity.py` | **39 / 39 passed** — raw output `evidence/test_parity.out` |
+| Mallard Bridge protocol + timeout + permissions (local test double) | `python test_bridge.py` | **14 / 14 passed** — raw output `evidence/test_bridge.out` |
+| Preserved OpenMetrics endpoints | `python test_metrics.py` | panel/host/server metrics 200 with real values; viewer host 403; viewer server 200 — `evidence/metrics.out` |
+| Initial measurements | `python bench.py` | `evidence/benchmark.json` |
+
+Test scripts as executed are archived in `evidence/scripts/` (`test_full.py`, `test_lifecycle.py`, `bench.py`). They read the disposable profile's generated admin password from its `app/config/default-creds.txt`; no real credentials are stored in them.
+
+### Notable E2E assertions covered (84 + 15)
+
+- Login screen at `/mallard/`; sign-in sets Crafty session cookie; redirect to Overview; reload preserves dark theme; logout works.
+- Real Overview values: `Paper 1.21.4`, real player `Alex`, real process CPU/memory, backup state `Standby` shown as no completed backup, TPS/MSPT honestly `Not reported`, real timeline samples with gaps, real recent console lines.
+- Console: live badge; real log lines; **no empty live-log artifacts**; `ga` ranks gamemode/gamerule/defaultgamemode; arrows move active row; Escape dismisses; Tab accepts command with trailing space; `gamemode ` lists modes; `gamemode creative ` lists real `Alex` and selectors `@a @p @r @s`; `Al` filters to `Alex`; Tab replaces only current argument; `whitelist add Al` → `Alex`; **Enter accepts without sending**; **Enter with no popup does not send**; unknown command gets non-blocking hint; Ctrl+Enter executes via backend and live WebSocket log arrives; Send button executes; ↑/↓ history bounded and sensitive `op Alex` excluded; severity filter + search; pause keeps scroll position and counts new lines; jump-to-latest; clipboard copy; socket drop shows reconnecting banner + disabled Send + reconnects + resyncs and commands work again.
+- Palette: Ctrl+K opens; `lag 15m` → Overview range 15m; `console survival` → Console; `player Alex` → Overview selected player detail; `restart` shows target + "1 player online: Alex" and cancel closes; `backup now` honestly says not wired and offers preserved Crafty panel; Escape closes.
+- Mobile 390×844: no page horizontal overflow on Overview or Console; nav drawer opens; console autocomplete popup visible; light/dark captures inspected.
+- Role isolation: viewer sees Overview read-only (actions disabled), Console Snapshot/Read-only, disabled input, no live socket; backend returns **403** for viewer execute/action/unknown-server; live socket closed with **1008** for viewer; outsider shows "No servers assigned yet", `/me` returns zero servers, backend overview **403**; unauthenticated overview/execute **403**.
+- Backend validation: empty, multiline, >512 char and non-string commands **400**; unknown action / `clone_server` **404**; leading slash normalized and accepted **200**; execute while offline **409 SERVER_OFFLINE**; action whitelist only start/stop/restart.
+- Lifecycle: Stop via confirmation names target + affected player; Overview flips offline with honest empty player/alert states; Console offline banner and disabled Send; Ctrl+Enter refuses with hint; full Crafty process restart while Console is open shows Reconnecting then reconnects; UI Start brings server online; Console live logs and `say lifecycle-…` work after restart.
+- Legacy preservation: `/login` 200; `/panel/dashboard` 302/200; `/mallard/` served by same Python origin as `text/html`.
+- **Parity (39/39):** Players page shows two real online players (`Alex`, `Steve`); real operator badge from `ops.json`; Op/Deop Steve through confirmations updates `ops.json` and UI; Ban with reason adds `banned-players.json` row (reason + source), removes player from live online list, Unban removes row; viewer/operator moderation rejected 403, banned list hidden without `Players`. Performance page renders real ECharts canvas, range `15m` updates URL/chart, honest Not reported/Not collected states, host snapshot, warnings list. Backups page lists real policy and real archives; palette `backup now` opens policy confirmation; Run backup creates a real ~236.7 MB zip shown in table and on Overview; archive downloads through preserved Crafty route (HTTP 200, 248 MB); Restore confirmation warns about replacing server directory; server stopped, restore queued and files restored on disk, server started again successfully. Viewer/operator denied backups list/run 403.
+- **Bridge (14/14):** with backend env pointing to a local protocol test double (not bundled in production), Console shows `Enhanced mode · Mallard Bridge`; bridge supplies plugin commands and contextual args with `BRIDGE` origin before local fallbacks; Tab accepts bridge suggestion; slow stub triggers non-blocking timeout notice while local suggestions remain usable; suggest endpoint returns bridge suggestions 200, timeout 504, context merges bridge catalogue command; viewer (Logs only) 403, operator (Commands+Terminal+Logs) 200, unauthenticated 403. Without env the bridge reports Basic mode / "Paper bridge not installed".
+- **OpenMetrics:** admin session gets 200 `text/plain; version=0.0.4` from `/metrics/` (panel Python metrics), `/metrics/host/` (`CPU_Usage`, `Mem_Usage`) and `/metrics/servers/{id}/` (`CPU_Usage`, `Mem_Usage`, `Minecraft_Version_info` = `Paper 1.21.4`, `online_players` real). Viewer: host 403; server metrics 200 because upstream requires server access only.
+
+## Measured initial readings (same local machine, warm run)
+
+Raw data: `evidence/benchmark.json`.
+
+| Measurement | Observed | Notes |
+| --- | --- | --- |
+| Upstream fresh-profile startup to "Crafty has fully started" | ~9 s (10:11:14 → 10:11:23 in baseline log) | warm restart ~7 s (10:38:00 → 10:38:07) |
+| Login page load (goto networkidle) | **716.0 ms** | headless Chrome, local HTTPS |
+| Login submit → Overview usable (timeline rendered) | **909.8 ms** | includes first live on-demand stats ping (psutil CPU sample ~0.5 s) on cache miss; cached polls are faster |
+| Console local autocomplete input event → painted dropdown (2 rAF) | **p50 33.4 ms / p95 34.5 ms** (29 query states) | includes two ~16.7 ms headless animation frames; under the 50 ms indexed target on this machine; indicative only, not a warmed-network benchmark |
+| API `/api/v3/mallard/me` | p50 8.6 ms / p95 9.4 ms | 25 local requests |
+| API Overview 1h (history + logs + host + live stats cache) | p50 83.9 ms / p95 86.0 ms | Crafty history SQLite + host stats + log tail; live ping cache 3.5 s |
+| API Console context | p50 14.4 ms / p95 15.3 ms | catalog + initial logs + stats |
+| API Console logs limit 200 | p50 5.4 ms / p95 5.7 ms | terminal buffer / log tail |
+| Crafty Python backend memory | **~89.4 MB RSS** (~70.7 MB private) | measured main `main.py` process; separate 4.1 MB launcher shim also present |
+| Paper 1.21.4 Java process memory | **~847 MB RSS** | separate from panel process |
+| Host at measurement | CPU ~5–8% (6 cores), RAM ~55–57% (18.3 / 31.9 GB) | Crafty host sample |
+| Backend real backup measurement | 236.7 MB archive created in ~9–10 s; restore + UI re-start verified | disposable flat world + Paper libraries/jar included in server directory |
+| Frontend build | JS 683.0 KB (gzip 234.0 KB), CSS 81.6 KB (gzip 16.4 KB), whole dist **1060.5 KB** with local font subsets | final production build; ECharts still bundled in main chunk (lazy-load candidate) |
+
+**Comparable baseline caveat:** a rigorous before/after of the unmodified Crafty legacy UI (idle CPU, peak memory, legacy page weight, long-history rendering and backup workload) was not captured in this slice; the startup timings above and the current backend/process/API figures are the initial comparable numbers for the next stage. Publish observed results separately from the spec targets.
+
+## Curated screenshots (absolute paths)
+
+All under `C:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\docs\mallard\evidence\screenshots\`:
+
+- `01-login.png` — Mallard sign-in, light theme
+- `10-overview-light.png` — Overview light, real Paper 1.21.4 / Alex / timeline
+- `18-overview-dark-15m.png` — Overview dark, `15m` timeline
+- `18-overview-player-dark.png` — Overview dark, player `Alex` selected from palette
+- `19-confirm-restart-dark.png` — palette restart confirmation with target and affected player
+- `13-console-log-light.png` — Console light, live logs
+- `11-console-autocomplete-player-light.png` — `gamemode creative` completion with real `Alex` + selectors
+- `14-console-autocomplete-dark.png` — Console dark, `ga` completion
+- `12-console-reconnecting-light.png` — socket drop, reconnecting banner, Send disabled
+- `16-palette-lag-dark.png` — Ctrl+K palette `lag 15m`
+- `20-mobile-overview-dark.png` — phone 390×844 Overview dark
+- `23-mobile-console-autocomplete-dark.png` — phone Console autocomplete
+- `25-mobile-overview-light.png` — phone Overview light
+- `26-viewer-console-light.png` — Logs-only role snapshot/read-only console
+- `27-outsider-empty-light.png` — no-role user honest empty state
+- `31-overview-offline-dark.png` — server stopped: offline Overview
+- `32-console-offline-dark.png` — server stopped: offline Console
+- `33-overview-online-after-restart-dark.png` — Overview online after full backend restart + UI Start
+- `34-console-online-after-restart-dark.png` — Console live again after full backend restart
+- `40-players-dark.png` / `60-players-dark.png` — Players dark: real online players, operator badge, moderation controls
+- `41-players-banned-dark.png` — Players with real ban row (reason + source) and Unban
+- `42-performance-dark.png` / `61-performance-dark.png` — Performance dark: real aligned CPU %/memory %/players timeline, warnings, host snapshot
+- `44-backups-archive-dark.png` / `62-backups-dark.png` / `63-backups-light.png` — Backups policies, real archives, run/download/restore states
+- `45-restore-confirm-dark.png` — restore confirmation warning about replacing server directory
+- `50-console-bridge-plugin-dark.png` — Enhanced mode bridge plugin command suggestions (`BRIDGE` origin)
+- `51-console-bridge-args-dark.png` — Enhanced mode bridge contextual arguments ahead of local fallbacks
+- `64-players-light.png` / `65-overview-light-with-backup.png` — Players light; Overview light with real latest backup archive
+- `66-mobile-performance-dark.png` / `67-mobile-backups-dark.png` / `68-mobile-players-dark.png` — phone 390×844 new pages
+
+## Limits observed / not covered
+
+- Paper Bridge enhanced completion backend/client/protocol is implemented and tested with a local test double; the Java Paper plugin artifact is not built/bundled yet. Default remains Basic mode. TPS/MSPT, GC, entities, chunks are unavailable and shown honestly as Not reported/Not collected.
+- Local command catalogue is curated vanilla + Paper subset, not exhaustive Brigadier registry; player UUIDs not supplied by Crafty's live ping sample.
+- Files, schedules, config/update center, webhooks, full Users/roles/settings screens, backup policy editing, session history/playtime, Plan/spark adapters, Discord alerts, Windows tray and selective Rust components remain preserved or next-stage. OpenMetrics endpoints are preserved and verified but no Prometheus server was deployed.
+- Live stats now ping on demand with a short cache for Overview/Players freshness (CPU sample ~0.5 s on cache miss); monitor host cost under multi-session load and consider a shared collector stream next.
+- Frontend check has non-blocking warnings (unused CSS selectors and one noninteractive tabindex warning on the log scroller); no type errors.
+- Self-signed certificate warning on local HTTPS is expected; production TLS/proxy setup is unchanged from upstream.

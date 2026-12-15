@@ -1,0 +1,12 @@
+........................................................................ [ 34%]
+........................................................................ [ 69%]
+...............................................................          [100%]
+============================== warnings summary ===============================
+tests/classes/models/test_roles.py: 1 warning
+tests/classes/web/api/test_user_api_keys.py: 30 warnings
+tests/classes/web/api/test_user_credentials.py: 250 warnings
+  C:\Users\Conta\AppData\Local\Temp\mallard-107\venv\Lib\site-packages\peewee.py:3057: DeprecationWarning: The default datetime adapter is deprecated as of Python 3.12; see the sqlite3 documentation for suggested replacement recipes
+    cursor.execute(sql, params or ())
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+207 passed, 281 warnings in 11.20s

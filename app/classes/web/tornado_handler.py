@@ -21,6 +21,7 @@ from app.classes.web.panel_handler import PanelHandler
 from app.classes.web.default_handler import DefaultHandler
 from app.classes.web.routes.api.api_handlers import api_handlers
 from app.classes.web.routes.metrics.metrics_handlers import metrics_handlers
+from app.classes.web.mallard_handlers import mallard_handlers
 from app.classes.web.server_handler import ServerHandler
 from app.classes.web.websocket_handler import WebSocketHandler
 from app.classes.web.static_handler import CustomStaticHandler
@@ -145,6 +146,8 @@ class Webserver:
             *api_handlers(handler_args),
             # API Routes OpenMetrics
             *metrics_handlers(handler_args),
+            # Mallard product slice (page, API and live log socket)
+            *mallard_handlers(handler_args),
             # Using this one at the end
             # to catch all the other requests to Public Handler
             (r"/(.*)", PublicHandler, handler_args),

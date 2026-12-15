@@ -1,0 +1,54 @@
+# Mallard — source provenance and license review (Item 107)
+
+## Upstream baseline
+
+| Field | Value |
+| --- | --- |
+| Upstream project | Crafty Controller 4 — https://gitlab.com/crafty-controller/crafty-4 |
+| Reviewed stable tag | `v4.11.1` (latest stable tag visible at import time) |
+| Commit SHA / tag target | `c5c08effa959d570075f951a364216ebd658ca22` |
+| Commit date | `2026-11-18 22:40:51 +0000` (Iain Powrie, "Merge branch 'dev' into 'master'") |
+| Import date | 2026-12-15 (local machine, Windows) |
+| Upstream Git remote | `upstream` → `https://gitlab.com/crafty-controller/crafty-4.git` |
+| Preserved destination remote | `origin` → `https://github.com/leobrqz/Mallard.git` (unchanged) |
+| Preserved branch | `main` (unchanged) |
+| History | Full reachable upstream history fetched with the tag; `git rev-list --count v4.11.1` = 6489 commits |
+| Baseline mechanism | `git merge --no-commit --allow-unrelated-histories --no-ff v4.11.1` — upstream tree staged on `main` without creating a commit; `MALLARD.md` (untracked) and local changes preserved |
+
+No commit, push, publish, deploy or remote change was made. The baseline remains uncommitted in the working tree/index for review, with `git merge --no-commit` state indicating the imported upstream baseline.
+
+## What was imported and what was added
+
+- Imported unchanged: the Crafty 4.11.1 backend (`main.py`, `app/classes/**`, `app/migrations/**`, `app/frontend/templates/**`, original static assets, translations, `tests/**`, requirements, upstream docs and legacy Docker files as source only). Docker was not used and is not part of Mallard's deployment path.
+- New Mallard files (not upstream): `app/classes/mallard/` (catalogue + optional bridge client), `app/classes/web/mallard_handlers.py`, `mallard/frontend/` (Overview, Console, Players, Performance, Backups, command palette, login, shell), `docs/mallard/` (including `BRIDGE.md` protocol and evidence), `NOTICE.md`, this README and `.gitignore` additions.
+- Modified upstream file: `app/classes/web/tornado_handler.py` (imports and registers `mallard_handlers(handler_args)` before the catch-all PublicHandler). No routes were removed.
+- Added after the first slice on the same date (2026-12-15): Players moderation page/API, Performance page, Backups run/download/restore page/API, live on-demand stats cache, and the optional loopback Mallard Bridge HTTP client + `/console/suggest` endpoint with debounced non-blocking fallback. No new third-party runtime dependencies were added; the bridge protocol was exercised against a temporary local test double (`evidence/scripts/bridge_stub.py`) that is **not** shipped in the product and is never used as a production fallback. The Java Paper plugin remains future work. OpenMetrics routes were verified unchanged.
+- Generated/build output and dependencies are kept out of versionable paths by `.gitignore`: `mallard/frontend/node_modules/`, `mallard/frontend/.vite/`, `app/frontend/static/mallard/`. The compiled frontend is present locally for running; `npm run build` recreates it. Runtime profile data (SQLite DB, logs, server jar/world, certs, generated password) was kept in a throwaway directory under `%TEMP%`, not in the repository.
+
+## License and notices review of the exact revision
+
+- `LICENSE` in v4.11.1 is GNU GPLv3 (text preserved at repository root). The combined derivative is distributed under GPLv3; `NOTICE.md` and the README prominently identify modifications and dates; the upstream README is preserved at `docs/mallard/UPSTREAM_README.md`; in-app About & licenses repeats the attribution and license.
+- No separate NOTICE/third-party license bundle was found in the reviewed upstream tree beyond `LICENSE`, README credits and source headers. Upstream's existing frontend vendors (`app/frontend/static/assets/vendors`: ACE, Flag Icons, Material Design Icons, Moment, Phosphor, Typicons, vanilla-datetimerange-picker, etc.) and bundled upstream fonts/images remain in place for legacy pages and were not rebranded or redistributed as Mallard assets. Mallard's new UI loads none of them.
+- Upstream tests: 207 tests passed in the imported working tree (`docs/mallard/evidence/pytest_upstream.out`).
+
+## Mallard frontend dependencies and assets
+
+All are bundled at build time; no CDN or Google Fonts request is made at runtime.
+
+| Component | Package / source | License | Notes |
+| --- | --- | --- | --- |
+| Svelte 5 | `svelte` | MIT | runtime compiled into static JS |
+| Vite / TypeScript / svelte-check | dev dependencies | MIT / Apache-2.0 | build and type check only |
+| Tailwind CSS | `tailwindcss`, `@tailwindcss/vite` | MIT | compiled into CSS |
+| Inter | `@fontsource-variable/inter` | SIL Open Font License 1.1 | local WOFF2 subsets |
+| JetBrains Mono | `@fontsource-variable/jetbrains-mono` | SIL Open Font License 1.1 | local WOFF2 subsets |
+| Lucide icons | `@lucide/svelte` | ISC | only imported icons are tree-shaken into the bundle |
+| Apache ECharts | `echarts` (modular core + LineChart, Grid/Tooltip/Legend, CanvasRenderer) | Apache-2.0 | loaded by Overview timeline |
+| Duck mark | Original SVG in `mallard/frontend/src/components/DuckLogo.svelte` and `public/favicon.svg` | Mallard original | no upstream Crafty logo/branding used |
+
+## Disposable test instance (not part of the repository)
+
+- Crafty 4.11.1 running from a copy of this working tree in `%TEMP%\mallard-107\crafty` with isolated venv.
+- Paper **1.21.4 build 232** jar, SHA-256 `5ee4f542f628a14c644410b08c94ea42e772ef4d29fe92973636b6813d4eaffc` (from Paper's fill API), run as a disposable offline-mode test server named `Survival`, port 25577, flat world. EULA was set to `true` only by the operator for this throwaway server; no EULA bypass was added to Mallard or Crafty.
+- Test users/roles created only in the disposable profile: `Mallard Viewer` (Logs only), `Mallard Operator` (Commands+Terminal+Logs), plus `outsider` with no roles. Two independent Node `minecraft-protocol` test clients connected as `Alex` and `Steve` to provide real ping samples and moderation targets. No production credentials or real worlds were used.
+- The Mallard Bridge tests ran the backend with temporary environment variables `MALLARD_BRIDGE_URL=http://127.0.0.1:8765` and `MALLARD_BRIDGE_TOKEN` pointing at the local test double; the default profile runs without them and reports Basic mode.
