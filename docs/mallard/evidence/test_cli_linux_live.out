@@ -1,0 +1,5 @@
+linux_live_status True admin 4.11.1
+linux_live_servers 1 Survival
+linux_live_server_state online Paper 1.21.4
+linux_live_logs 3
+linux_live_schema servers.list

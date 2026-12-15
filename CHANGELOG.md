@@ -1,4 +1,10 @@
 # Changelog
+## --- [Mallard — unreleased] - 2026/12/15
+### New features
+- Add the complete official `mallard` CLI (`cli/`, dependency-free Python package installing a single `mallard` executable on Windows and Linux) for operators and AI agents over the same authenticated backend API and scoped permissions: JSON/JSONL contracts, versioned schemas and `commands` discovery, deterministic exit codes, profiles/env/credential-helper auth, non-TTY-safe confirmations, `--yes`/`--dry-run`, secret redaction, OpenMetrics, full server lifecycle/create/import/configure/update/EULA/clone/delete coverage, diagnostics/history/telemetry/spark/Plan/audit/reports/support logs, console streaming/suggest/validate/execute/history, players/moderation/whitelist/IP bans/profiles/Plan/ping, files, backups, schedules, worlds/plugins, security/users/roles, webhooks, settings/alerts and built-in operator/AI-agent playbooks.
+### Backend and tooling
+- Add additive CLI support endpoint `GET /api/v3/mallard/settings/panel/`, backup policy `in_progress` thread status for accurate `backups run --wait`/`backups wait`, and an `agree_eula` persisted-path fallback for newly created servers.
+- Add CLI contract tests (19/19 Windows+Linux), live Windows E2E (371/371), live Linux-client E2E (370/370), Linux live smoke, documentation (`cli/README.md`) and archived evidence.
 ## --- [4.11.1] - 2026/11/18
 ### New features
 - Add a per-server ping mode selector (Auto, Java, RakNet, NetherNet, Nitrado) to the server config tab ([Merge Request](https://gitlab.com/crafty-controller/crafty-4/-/merge_requests/1103))

@@ -48,3 +48,9 @@ app/migrations/status
 /mallard/frontend/node_modules/
 /mallard/frontend/.vite/
 /app/frontend/static/mallard/
+
+# Mallard CLI build/packaging artifacts (installed via pip)
+/cli/build/
+/cli/dist/
+/cli/src/*.egg-info/
+.cli-e2e-*
