@@ -14,6 +14,7 @@
     Info,
     LogOut,
     Moon,
+    Package,
     Play,
     RefreshCw,
     RotateCcw,
@@ -419,6 +420,15 @@
         icon: FolderOpen,
         target: activeServer.name,
         action: () => go(`/mallard/servers/${activeServer.id}/files`)
+      });
+      items.push({
+        id: 'page-plugins',
+        title: 'Go to Worlds & plugins',
+        subtitle: activeServer.permissions?.config ? 'Installed plugins, worlds, Modrinth browser, backups and rollback' : 'Installed plugins and worlds (read-only without Config)',
+        group: 'Navigate',
+        icon: Package,
+        target: activeServer.name,
+        action: () => go(`/mallard/servers/${activeServer.id}/plugins`)
       });
       items.push({
         id: 'page-schedules',

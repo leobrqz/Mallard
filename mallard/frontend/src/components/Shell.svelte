@@ -14,6 +14,7 @@
     LogOut,
     Menu,
     Moon,
+    Package,
     Search,
     Server,
     Settings as SettingsIcon,
@@ -60,6 +61,7 @@
     performance: 'Performance',
     backups: 'Backups',
     files: 'Files',
+    plugins: 'Worlds & plugins',
     host: 'Host',
     schedules: 'Schedules',
     config: 'Config',
@@ -75,7 +77,7 @@
   function selectServer(server: ServerRow, section?: Section) {
     serverMenu = false;
     ui.mobileNavOpen = false;
-    const sections: string[] = ['overview', 'console', 'players', 'performance', 'backups', 'files', 'host', 'schedules', 'config', 'update', 'webhooks'];
+    const sections: string[] = ['overview', 'console', 'players', 'performance', 'backups', 'files', 'plugins', 'host', 'schedules', 'config', 'update', 'webhooks'];
     const current = String(page);
     const target = section ?? (sections.includes(current) ? current : 'overview');
     navigate(`/mallard/servers/${server.id}/${target}`);
@@ -209,6 +211,10 @@
       <button class="nav-item" class:active={page === 'files'} disabled={!activeServer} onclick={() => go('files')}>
         <FolderOpen size={15} />
         <span>Files</span>
+      </button>
+      <button class="nav-item" class:active={page === 'plugins'} disabled={!activeServer} onclick={() => go('plugins')}>
+        <Package size={15} />
+        <span>Plugins</span>
       </button>
       <button class="nav-item" class:active={page === 'schedules'} disabled={!activeServer} onclick={() => go('schedules')}>
         <CalendarClock size={15} />

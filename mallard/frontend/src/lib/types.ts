@@ -496,6 +496,86 @@ export interface SparkData {
   external_notice: string;
 }
 
+export interface PluginJar {
+  filename: string;
+  name: string;
+  version: string;
+  api_version: string | null;
+  main: string;
+  description: string;
+  authors: string[];
+  website: string;
+  size_bytes: number;
+  modified_at: string | null;
+  sha512: string;
+  valid: boolean;
+  parse_error: string;
+  compatibility: { status: string; detail: string };
+}
+
+export interface WorldInfo {
+  folder: string;
+  kind: string;
+  default: boolean;
+  size_bytes: number;
+  file_count: number;
+  level_dat_modified_at: string | null;
+}
+
+export interface PluginBackup {
+  id: string;
+  created_at: string;
+  operation: string;
+  summary: string;
+  affected: { filename: string; existed: boolean }[];
+  meta: Record<string, unknown>;
+  restored_at: string | null;
+}
+
+export interface PluginsData {
+  server: ServerRow;
+  permissions: Permissions;
+  running: boolean;
+  server_version: string;
+  game_version: string;
+  plugins: PluginJar[];
+  worlds: WorldInfo[];
+  backups: PluginBackup[];
+}
+
+export interface ModrinthResult {
+  project_id: string;
+  slug: string;
+  title: string;
+  description: string;
+  author: string;
+  downloads: number;
+  follows: number;
+  categories: string[];
+  server_version: string;
+}
+
+export interface ModrinthVersion {
+  id: string;
+  project_id: string;
+  name: string;
+  version_number: string;
+  version_type: string;
+  date_published: string;
+  downloads: number;
+  game_versions: string[];
+  loaders: string[];
+  filename: string;
+  file_size: number;
+  sha512: string;
+}
+
+export interface ModrinthUpdate {
+  installed_filename: string;
+  installed_sha512: string;
+  latest: ModrinthVersion;
+}
+
 export interface IntegrationsData {
   server: { id: string; name: string };
   bridge: BridgeStatus;

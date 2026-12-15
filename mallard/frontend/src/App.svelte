@@ -8,6 +8,7 @@
   import Performance from './components/Performance.svelte';
   import Backups from './components/Backups.svelte';
   import Files from './components/Files.svelte';
+  import Plugins from './components/Plugins.svelte';
   import Host from './components/Host.svelte';
   import Schedules from './components/Schedules.svelte';
   import Config from './components/Config.svelte';
@@ -134,7 +135,7 @@
   <Shell
     {me}
     {activeServer}
-    page={route.name === 'overview' || route.name === 'console' || route.name === 'players' || route.name === 'performance' || route.name === 'backups' || route.name === 'files' || route.name === 'host' || route.name === 'schedules' || route.name === 'config' || route.name === 'update' || route.name === 'webhooks' || route.name === 'settings' || route.name === 'access' || route.name === 'audit' || route.name === 'security' || route.name === 'alerts' || route.name === 'notfound' ? route.name : 'home'}
+    page={route.name === 'overview' || route.name === 'console' || route.name === 'players' || route.name === 'performance' || route.name === 'backups' || route.name === 'files' || route.name === 'plugins' || route.name === 'host' || route.name === 'schedules' || route.name === 'config' || route.name === 'update' || route.name === 'webhooks' || route.name === 'settings' || route.name === 'access' || route.name === 'audit' || route.name === 'security' || route.name === 'alerts' || route.name === 'notfound' ? route.name : 'home'}
     onLogout={handleLogout}
   >
     {#if route.name === 'overview' && activeServer}
@@ -156,6 +157,8 @@
       <Backups server={activeServer} serverId={activeServer.id} onRefresh={refreshMe} />
     {:else if route.name === 'files' && activeServer}
       <Files server={activeServer} serverId={activeServer.id} onRefresh={refreshMe} />
+    {:else if route.name === 'plugins' && activeServer}
+      <Plugins server={activeServer} serverId={activeServer.id} onRefresh={refreshMe} />
     {:else if route.name === 'host' && activeServer}
       <Host server={activeServer} serverId={activeServer.id} onRefresh={refreshMe} />
     {:else if route.name === 'schedules' && activeServer}

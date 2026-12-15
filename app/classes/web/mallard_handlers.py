@@ -17,6 +17,7 @@ import re
 import shutil
 import time
 import typing as t
+import uuid
 from datetime import datetime
 from pathlib import Path
 
@@ -39,6 +40,25 @@ from app.classes.mallard.monitoring import (
     mask_webhook_url,
     save_config as save_monitoring_config,
     validate_config_update,
+)
+from app.classes.mallard.plugins import (
+    MAX_JAR_BYTES,
+    ModrinthError,
+    SAFE_JAR_RE,
+    create_plugin_backup,
+    download_jar,
+    extract_game_version,
+    get_plugin_backup,
+    list_plugin_backups,
+    list_plugins,
+    list_worlds,
+    modrinth_project,
+    modrinth_search,
+    modrinth_updates,
+    modrinth_version_download,
+    modrinth_versions,
+    parse_plugin_jar,
+    restore_plugin_backup,
 )
 from app.classes.mallard.spark import (
     analyze_spark_log,
@@ -2242,6 +2262,527 @@ class MallardServerHistoryHandler(MallardApiHandler):
         self.finish_json(200, {"status": "ok", "data": history})
 
 
+class MallardPluginsMixin(MallardApiHandler):
+    def _plugins_auth(self, server_id: str, require_config: bool = False):
+        auth_data = self.authenticate_user()
+        if not auth_data:
+            return None, None, None
+        if not self._require_server(auth_data, server_id):
+            return None, None, None
+        perms = self._server_perms(auth_data, server_id)
+        if require_config and not perms.get("config"):
+            self.finish_json(
+                403,
+                {
+                    "status": "error",
+                    "error": "NOT_AUTHORIZED",
+                    "error_data": self.helper.translation.translate(
+                        "validators", "insufficientPerms", auth_data[4]["lang"]
+                    ),
+                },
+            )
+            return None, None, None
+        try:
+            server = self._server_data(auth_data, server_id)
+        except KeyError:
+            self.finish_json(
+                404,
+                {"status": "error", "error": "SERVER_NOT_FOUND", "error_data": "Server not found"},
+            )
+            return None, None, None
+        return auth_data, perms, server
+
+    def _plugin_server_version(self, server_id: str) -> str:
+        try:
+            version = str(self._stats_payload(self._stats_for(server_id)).get("version") or "")
+        except Exception:
+            version = ""
+        if version:
+            return version
+        # Offline servers may have a cleared/empty last Crafty stats version;
+        # the server's own version_history.json still records the game version.
+        try:
+            details = self.controller.servers.get_server_data_by_id(server_id)
+            history_file = Path(details["path"]) / "version_history.json"
+            with open(history_file, "r", encoding="utf-8") as handle:
+                current = json.load(handle).get("currentVersion") or ""
+            match = re.search(r"(\d+\.\d+(?:\.\d+)?)", str(current))
+            if match:
+                return f"Paper {match.group(1)}"
+        except Exception:
+            pass
+        return ""
+
+    def _plugin_server_running(self, server_id: str) -> bool:
+        try:
+            return bool(self._stats_payload(self._stats_for(server_id)).get("running"))
+        except Exception:
+            return False
+
+    def _require_stopped(self, server_id: str) -> bool:
+        if self._plugin_server_running(server_id):
+            self.finish_json(
+                409,
+                {
+                    "status": "error",
+                    "error": "SERVER_RUNNING",
+                    "error_data": "Stop the server before installing, removing or rolling back plugins.",
+                },
+            )
+            return False
+        return True
+
+    def _modrinth_error(self, err: ModrinthError, status: int = 502, code: str = "MODRINTH_ERROR"):
+        self.finish_json(
+            status,
+            {"status": "error", "error": code, "error_data": str(err)},
+        )
+
+
+class MallardPluginsHandler(MallardPluginsMixin):
+    def get(self, server_id: str):
+        auth_data, perms, server = self._plugins_auth(server_id)
+        if auth_data is None:
+            return
+        server_path = Path(server["path"])
+        server_version = self._plugin_server_version(server_id)
+        running = self._plugin_server_running(server_id)
+        self.finish_json(
+            200,
+            {
+                "status": "ok",
+                "data": {
+                    "server": self._server_row(auth_data, server, with_perms=False),
+                    "permissions": perms,
+                    "running": running,
+                    "server_version": server_version,
+                    "game_version": extract_game_version(server_version),
+                    "plugins": list_plugins(server_path, server_version),
+                    "worlds": list_worlds(server_path),
+                    "backups": list_plugin_backups(server_path, 25),
+                },
+            },
+        )
+
+
+class MallardPluginSearchHandler(MallardPluginsMixin):
+    def get(self, server_id: str):
+        auth_data, perms, server = self._plugins_auth(server_id, require_config=True)
+        if auth_data is None:
+            return
+        query = self.get_query_argument("q", "").strip()
+        if len(query) < 2 or len(query) > 64:
+            return self.finish_json(
+                400,
+                {
+                    "status": "error",
+                    "error": "INVALID_QUERY",
+                    "error_data": "Search query must be 2-64 characters",
+                },
+            )
+        server_version = self._plugin_server_version(server_id)
+        try:
+            results = modrinth_search(query, server_version, 8)
+        except ModrinthError as err:
+            return self._modrinth_error(err, 502, "MODRINTH_UNAVAILABLE")
+        self.finish_json(
+            200,
+            {
+                "status": "ok",
+                "data": {
+                    "query": query,
+                    "game_version": extract_game_version(server_version),
+                    "results": results,
+                },
+            },
+        )
+
+
+class MallardPluginVersionsHandler(MallardPluginsMixin):
+    def get(self, server_id: str):
+        auth_data, perms, server = self._plugins_auth(server_id, require_config=True)
+        if auth_data is None:
+            return
+        project_id = self.get_query_argument("project_id", "").strip()
+        if not re.fullmatch(r"[A-Za-z0-9_-]{2,40}", project_id):
+            return self.finish_json(
+                400,
+                {"status": "error", "error": "INVALID_PROJECT", "error_data": "Invalid Modrinth project id"},
+            )
+        server_version = self._plugin_server_version(server_id)
+        try:
+            versions = modrinth_versions(project_id, server_version, 12)
+        except ModrinthError as err:
+            return self._modrinth_error(err, 502, "MODRINTH_UNAVAILABLE")
+        self.finish_json(
+            200,
+            {
+                "status": "ok",
+                "data": {
+                    "project_id": project_id,
+                    "game_version": extract_game_version(server_version),
+                    "versions": versions,
+                },
+            },
+        )
+
+
+class MallardPluginUpdatesHandler(MallardPluginsMixin):
+    def get(self, server_id: str):
+        auth_data, perms, server = self._plugins_auth(server_id, require_config=True)
+        if auth_data is None:
+            return
+        server_path = Path(server["path"])
+        server_version = self._plugin_server_version(server_id)
+        plugins = list_plugins(server_path, server_version)
+        jars = [(p["sha512"], p["filename"]) for p in plugins if p.get("valid") and p.get("sha512")]
+        if not jars:
+            return self.finish_json(
+                200,
+                {"status": "ok", "data": {"checked": 0, "updates": []}},
+            )
+        try:
+            updates = modrinth_updates(jars, server_version)
+        except ModrinthError as err:
+            return self._modrinth_error(err, 502, "MODRINTH_UNAVAILABLE")
+        self.finish_json(
+            200,
+            {"status": "ok", "data": {"checked": len(jars), "updates": updates}},
+        )
+
+
+class MallardPluginInstallHandler(MallardPluginsMixin):
+    def post(self, server_id: str):
+        auth_data, perms, server = self._plugins_auth(server_id, require_config=True)
+        if auth_data is None:
+            return
+        if not self._require_stopped(server_id):
+            return
+        try:
+            payload = orjson.loads(self.request.body or b"{}")
+        except Exception:
+            payload = None
+        if not isinstance(payload, dict):
+            return self.finish_json(
+                400, {"status": "error", "error": "INVALID_JSON", "error_data": "Request body must be JSON"}
+            )
+        unknown = sorted(set(payload.keys()) - {"project_id", "version_id", "replace_filename"})
+        if unknown:
+            return self.finish_json(
+                400,
+                {
+                    "status": "error",
+                    "error": "INVALID_INSTALL_REQUEST",
+                    "error_data": f"Unknown field(s): {', '.join(unknown)}",
+                },
+            )
+        project_id = payload.get("project_id")
+        version_id = payload.get("version_id")
+        if not isinstance(project_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{2,40}", project_id):
+            return self.finish_json(
+                400, {"status": "error", "error": "INVALID_PROJECT", "error_data": "Invalid Modrinth project id"}
+            )
+        if not isinstance(version_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{4,60}", version_id):
+            return self.finish_json(
+                400, {"status": "error", "error": "INVALID_VERSION", "error_data": "Invalid Modrinth version id"}
+            )
+        replace_filename = payload.get("replace_filename")
+        if replace_filename is not None:
+            if not isinstance(replace_filename, str) or not SAFE_JAR_RE.match(replace_filename.strip()):
+                return self.finish_json(
+                    400,
+                    {
+                        "status": "error",
+                        "error": "INVALID_FILENAME",
+                        "error_data": "replace_filename must be a simple plugin jar filename",
+                    },
+                )
+            replace_filename = replace_filename.strip()
+        server_version = self._plugin_server_version(server_id)
+        game_version = extract_game_version(server_version)
+        if not game_version:
+            return self.finish_json(
+                400,
+                {
+                    "status": "error",
+                    "error": "SERVER_VERSION_UNKNOWN",
+                    "error_data": "Start the server once so Crafty records its version before installing plugins.",
+                },
+            )
+        try:
+            item, file_url = modrinth_version_download(version_id)
+        except ModrinthError as err:
+            return self._modrinth_error(err, 502, "MODRINTH_ERROR")
+        if item.get("project_id") != project_id:
+            return self.finish_json(
+                400,
+                {
+                    "status": "error",
+                    "error": "VERSION_PROJECT_MISMATCH",
+                    "error_data": "Selected version does not belong to the selected Modrinth project",
+                },
+            )
+        if game_version not in (item.get("game_versions") or []):
+            return self.finish_json(
+                400,
+                {
+                    "status": "error",
+                    "error": "VERSION_INCOMPATIBLE",
+                    "error_data": f"Selected version does not list Minecraft {game_version} support",
+                },
+            )
+        loaders = set(item.get("loaders") or [])
+        if not loaders & {"paper", "bukkit", "spigot", "purpur", "folia"}:
+            return self.finish_json(
+                400,
+                {
+                    "status": "error",
+                    "error": "VERSION_INCOMPATIBLE",
+                    "error_data": "Selected version does not support Paper/Bukkit-compatible servers",
+                },
+            )
+        if int(item.get("file_size") or 0) > MAX_JAR_BYTES:
+            return self.finish_json(
+                400,
+                {
+                    "status": "error",
+                    "error": "FILE_TOO_LARGE",
+                    "error_data": "Plugin jar exceeds Mallard's 150 MB install limit",
+                },
+            )
+        server_path = Path(server["path"])
+        plugins_dir = server_path / "plugins"
+        target_name = item.get("filename") or ""
+        if not SAFE_JAR_RE.match(target_name):
+            return self.finish_json(
+                400,
+                {"status": "error", "error": "INVALID_FILENAME", "error_data": "Modrinth file name is not a safe jar name"},
+            )
+        if replace_filename is not None:
+            replace_path = plugins_dir / replace_filename
+            if not replace_path.is_file():
+                return self.finish_json(
+                    404,
+                    {"status": "error", "error": "PLUGIN_NOT_FOUND", "error_data": "Replacement target plugin jar was not found"},
+                )
+        try:
+            plugins_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            return self.finish_json(
+                500,
+                {"status": "error", "error": "PLUGIN_DIR_FAILED", "error_data": f"Could not create plugins directory: {exc}"},
+            )
+        try:
+            free = shutil.disk_usage(str(plugins_dir)).free
+        except OSError:
+            free = 0
+        needed = max(int(item.get("file_size") or 0), 0) * 2 + 10 * 1024 * 1024
+        if free and free < needed:
+            return self.finish_json(
+                507,
+                {
+                    "status": "error",
+                    "error": "NO_SPACE",
+                    "error_data": "Not enough free disk space to download and back up this plugin safely",
+                },
+            )
+        temp_path = plugins_dir / f".mallard-install-{uuid.uuid4().hex[:12]}.part"
+        backup = None
+        try:
+            download_jar(
+                file_url,
+                temp_path,
+                str(item.get("sha512") or ""),
+                int(item.get("file_size") or 0),
+            )
+            try:
+                project_meta = modrinth_project(project_id)
+                title = str(project_meta.get("title") or project_id)
+            except ModrinthError:
+                title = str(item.get("name") or project_id)
+            affected = [target_name]
+            if replace_filename and replace_filename != target_name:
+                affected.append(replace_filename)
+            backup = create_plugin_backup(
+                server_path,
+                "install",
+                affected,
+                f"Install {title} {item.get('version_number')} ({target_name})",
+                meta={
+                    "project_id": project_id,
+                    "version_id": version_id,
+                    "title": title,
+                    "version_number": str(item.get("version_number") or ""),
+                    "filename": target_name,
+                    "sha512": str(item.get("sha512") or ""),
+                },
+            )
+            os.replace(temp_path, plugins_dir / target_name)
+            if replace_filename and replace_filename != target_name:
+                try:
+                    (plugins_dir / replace_filename).unlink()
+                except OSError:
+                    pass
+        except ModrinthError as err:
+            try:
+                if temp_path.exists():
+                    temp_path.unlink()
+            except OSError:
+                pass
+            return self._modrinth_error(err, 502, "PLUGIN_DOWNLOAD_FAILED")
+        except Exception as exc:
+            try:
+                if temp_path.exists():
+                    temp_path.unlink()
+            except OSError:
+                pass
+            logger.warning("Mallard plugin install failed: %s", exc)
+            return self.finish_json(
+                500,
+                {"status": "error", "error": "INSTALL_FAILED", "error_data": "Could not install plugin file"},
+            )
+        installed = parse_plugin_jar(plugins_dir / target_name, server_version)
+        self.controller.management.add_to_audit_log(
+            auth_data[4]["user_id"],
+            f"Installed plugin {installed['name']} {installed['version']} from Modrinth ({project_id}) via Mallard (backup {backup['id']})",
+            server_id=server_id,
+            source_ip=self.get_remote_ip(),
+        )
+        self.finish_json(
+            200,
+            {
+                "status": "ok",
+                "data": {
+                    "installed": installed,
+                    "backup": backup,
+                    "plugins": list_plugins(server_path, server_version),
+                },
+            },
+        )
+
+
+class MallardPluginRemoveHandler(MallardPluginsMixin):
+    def post(self, server_id: str):
+        auth_data, perms, server = self._plugins_auth(server_id, require_config=True)
+        if auth_data is None:
+            return
+        if not self._require_stopped(server_id):
+            return
+        try:
+            payload = orjson.loads(self.request.body or b"{}")
+        except Exception:
+            payload = None
+        if not isinstance(payload, dict):
+            return self.finish_json(
+                400, {"status": "error", "error": "INVALID_JSON", "error_data": "Request body must be JSON"}
+            )
+        filename = payload.get("filename")
+        if not isinstance(filename, str) or not SAFE_JAR_RE.match(filename.strip()):
+            return self.finish_json(
+                400,
+                {"status": "error", "error": "INVALID_FILENAME", "error_data": "Enter a simple plugin .jar filename"},
+            )
+        filename = filename.strip()
+        server_path = Path(server["path"])
+        target = server_path / "plugins" / filename
+        if not target.is_file():
+            return self.finish_json(
+                404,
+                {"status": "error", "error": "PLUGIN_NOT_FOUND", "error_data": "Plugin jar not found in plugins directory"},
+            )
+        backup = create_plugin_backup(
+            server_path,
+            "remove",
+            [filename],
+            f"Remove {filename}",
+            meta={"filename": filename},
+        )
+        try:
+            target.unlink()
+        except OSError as exc:
+            return self.finish_json(
+                500,
+                {"status": "error", "error": "REMOVE_FAILED", "error_data": f"Could not remove plugin jar: {exc}"},
+            )
+        self.controller.management.add_to_audit_log(
+            auth_data[4]["user_id"],
+            f"Removed plugin {filename} via Mallard (backup {backup['id']})",
+            server_id=server_id,
+            source_ip=self.get_remote_ip(),
+        )
+        server_version = self._plugin_server_version(server_id)
+        self.finish_json(
+            200,
+            {
+                "status": "ok",
+                "data": {
+                    "removed": filename,
+                    "backup": backup,
+                    "plugins": list_plugins(server_path, server_version),
+                    "backups": list_plugin_backups(server_path, 25),
+                },
+            },
+        )
+
+
+class MallardPluginRollbackHandler(MallardPluginsMixin):
+    def post(self, server_id: str):
+        auth_data, perms, server = self._plugins_auth(server_id, require_config=True)
+        if auth_data is None:
+            return
+        if not self._require_stopped(server_id):
+            return
+        try:
+            payload = orjson.loads(self.request.body or b"{}")
+        except Exception:
+            payload = None
+        if not isinstance(payload, dict):
+            return self.finish_json(
+                400, {"status": "error", "error": "INVALID_JSON", "error_data": "Request body must be JSON"}
+            )
+        backup_id = payload.get("backup_id")
+        if not isinstance(backup_id, str) or not backup_id.strip():
+            return self.finish_json(
+                400, {"status": "error", "error": "INVALID_BACKUP", "error_data": "Choose a plugin backup"}
+            )
+        backup_id = backup_id.strip()
+        server_path = Path(server["path"])
+        manifest = get_plugin_backup(server_path, backup_id)
+        if manifest is None:
+            return self.finish_json(
+                404, {"status": "error", "error": "BACKUP_NOT_FOUND", "error_data": "Plugin backup not found"}
+            )
+        try:
+            restored = restore_plugin_backup(server_path, backup_id, server_id)
+        except FileNotFoundError as exc:
+            return self.finish_json(
+                409, {"status": "error", "error": "BACKUP_INCOMPLETE", "error_data": str(exc)}
+            )
+        except Exception as exc:
+            logger.warning("Mallard plugin rollback failed: %s", exc)
+            return self.finish_json(
+                500, {"status": "error", "error": "ROLLBACK_FAILED", "error_data": "Could not restore plugin backup"}
+            )
+        self.controller.management.add_to_audit_log(
+            auth_data[4]["user_id"],
+            f"Rolled back plugin backup {backup_id} ({manifest.get('summary', '')}) via Mallard",
+            server_id=server_id,
+            source_ip=self.get_remote_ip(),
+        )
+        server_version = self._plugin_server_version(server_id)
+        self.finish_json(
+            200,
+            {
+                "status": "ok",
+                "data": {
+                    "restored": restored,
+                    "plugins": list_plugins(server_path, server_version),
+                    "backups": list_plugin_backups(server_path, 25),
+                },
+            },
+        )
+
+
 class MallardSparkMixin(MallardApiHandler):
     def _spark_state(self, auth_data, server_id: str, perms: dict) -> dict:
         server = self._server_data(auth_data, server_id)
@@ -3810,6 +4351,41 @@ def mallard_handlers(handler_args):
         (
             r"/api/v3/mallard/servers/([a-z0-9-]+)/history/?",
             MallardServerHistoryHandler,
+            handler_args,
+        ),
+        (
+            r"/api/v3/mallard/servers/([a-z0-9-]+)/plugins/?",
+            MallardPluginsHandler,
+            handler_args,
+        ),
+        (
+            r"/api/v3/mallard/servers/([a-z0-9-]+)/plugins/search/?",
+            MallardPluginSearchHandler,
+            handler_args,
+        ),
+        (
+            r"/api/v3/mallard/servers/([a-z0-9-]+)/plugins/versions/?",
+            MallardPluginVersionsHandler,
+            handler_args,
+        ),
+        (
+            r"/api/v3/mallard/servers/([a-z0-9-]+)/plugins/updates/?",
+            MallardPluginUpdatesHandler,
+            handler_args,
+        ),
+        (
+            r"/api/v3/mallard/servers/([a-z0-9-]+)/plugins/install/?",
+            MallardPluginInstallHandler,
+            handler_args,
+        ),
+        (
+            r"/api/v3/mallard/servers/([a-z0-9-]+)/plugins/remove/?",
+            MallardPluginRemoveHandler,
+            handler_args,
+        ),
+        (
+            r"/api/v3/mallard/servers/([a-z0-9-]+)/plugins/rollback/?",
+            MallardPluginRollbackHandler,
             handler_args,
         ),
         (
