@@ -388,6 +388,33 @@ export interface UpdateData {
   saved?: boolean;
 }
 
+export interface SparkReport {
+  url: string;
+  id: string;
+  created_at: string | null;
+  source: string;
+}
+
+export interface SparkData {
+  server: ServerRow;
+  permissions: Permissions;
+  available: boolean;
+  source: string;
+  reason: string;
+  config_present: boolean;
+  server_running: boolean;
+  running: boolean;
+  active: {
+    started_at: string;
+    timeout_seconds: number;
+    elapsed_seconds: number;
+    remaining_seconds: number;
+    wrapping_up: boolean;
+  } | null;
+  reports: SparkReport[];
+  external_notice: string;
+}
+
 export interface IntegrationsData {
   server: { id: string; name: string };
   bridge: BridgeStatus;

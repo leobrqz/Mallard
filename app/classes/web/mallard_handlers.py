@@ -28,6 +28,15 @@ from urllib.parse import urlparse
 from app.classes.helpers.helpers import Helpers
 from app.classes.mallard.bridge import get_bridge_provider
 from app.classes.mallard.catalog import build_catalog
+from app.classes.mallard.spark import (
+    analyze_spark_log,
+    detect_spark,
+    load_report_references,
+    merge_reports,
+    read_recent_lines,
+    report_store_path,
+    save_report_references,
+)
 from app.classes.models.server_permissions import EnumPermissionsServer
 from app.classes.shared.server import SERVER_DETAIL_URL, ServerOutBuf
 from app.classes.web.base_api_handler import BaseApiHandler
@@ -1891,6 +1900,22 @@ class MallardIntegrationsHandler(MallardApiHandler):
             jars = []
         plan_jars = [j for j in jars if "plan" in j.lower()]
         spark_jars = [j for j in jars if "spark" in j.lower()]
+        spark_detection = {
+            "available": False,
+            "source": "none",
+            "reason": "spark profiler was not detected",
+            "jars": [],
+        }
+        try:
+            spark_lines = read_recent_lines(
+                self.helper.resolve_log_path(
+                    Path(server["path"], server.get("log_path") or "logs/latest.log")
+                )
+            )
+            spark_version = self._stats_payload(self._stats_for(server_id)).get("version") or ""
+            spark_detection = detect_spark(Path(server["path"]), spark_lines, spark_version)
+        except Exception as exc:
+            logger.debug("Mallard spark detection failed: %s", exc)
         self.finish_json(
             200,
             {
@@ -1914,16 +1939,205 @@ class MallardIntegrationsHandler(MallardApiHandler):
                         ),
                     },
                     "spark": {
-                        "jar_detected": bool(spark_jars),
+                        "jar_detected": bool(spark_jars) or spark_detection.get("source") in ("plugin", "bundled", "paper_bundled", "configured"),
                         "jars": spark_jars,
-                        "integrated": False,
+                        "integrated": bool(spark_detection.get("available")),
                         "reason": (
-                            f"spark jar detected ({', '.join(spark_jars)}); profiler workflow integration is scheduled for a later stage"
-                            if spark_jars
-                            else "No separate spark jar detected; Paper bundles spark profiling. Native spark report integration is not active in this stage"
+                            f"{spark_detection.get('reason')}; start sessions and retain report links from Performance (profiles upload to spark.lucko.me)"
+                            if spark_detection.get("available")
+                            else str(spark_detection.get("reason") or "spark profiler not detected")
                         ),
                     },
                     "plugin_jars": jars,
+                },
+            },
+        )
+
+
+class MallardSparkMixin(MallardApiHandler):
+    def _spark_state(self, auth_data, server_id: str, perms: dict) -> dict:
+        server = self._server_data(auth_data, server_id)
+        stats = self._stats_payload(self._stats_for(server_id))
+        lines: list[str] = []
+        try:
+            log_path = self.helper.resolve_log_path(
+                Path(server["path"], server.get("log_path") or "logs/latest.log")
+            )
+            lines = read_recent_lines(log_path)
+        except Exception as exc:
+            logger.debug("Mallard spark log read failed: %s", exc)
+        detection = detect_spark(
+            Path(server["path"]), lines, stats.get("version") or ""
+        )
+        analysis = analyze_spark_log(lines)
+        store_path = report_store_path(self.controller.project_root, server_id)
+        stored = load_report_references(store_path)
+        merged = merge_reports(stored, analysis["reports"])
+        if merged != stored:
+            save_report_references(store_path, merged)
+        return {
+            "server": self._server_row(auth_data, server, with_perms=False),
+            "permissions": perms,
+            "available": bool(detection.get("available")),
+            "source": str(detection.get("source") or "none"),
+            "reason": str(detection.get("reason") or ""),
+            "config_present": bool(detection.get("config_present")),
+            "server_running": bool(stats.get("running")),
+            "running": bool(analysis["active"]),
+            "active": analysis["active"],
+            "reports": merged,
+            "external_notice": "spark uploads profiling results to spark.lucko.me, an external service, when a session completes. Do not start a session if you cannot share stack traces outside this host; review plugins/spark/config.json.",
+        }
+
+
+class MallardSparkHandler(MallardSparkMixin):
+    def get(self, server_id: str):
+        auth_data = self.authenticate_user()
+        if not auth_data:
+            return
+        if not self._require_server(auth_data, server_id):
+            return
+        perms = self._server_perms(auth_data, server_id)
+        try:
+            payload = self._spark_state(auth_data, server_id, perms)
+        except KeyError:
+            return self.finish_json(
+                404,
+                {"status": "error", "error": "SERVER_NOT_FOUND", "error_data": "Server not found"},
+            )
+        self.finish_json(200, {"status": "ok", "data": payload})
+
+
+class MallardSparkProfileHandler(MallardSparkMixin):
+    def post(self, server_id: str):
+        auth_data = self.authenticate_user()
+        if not auth_data:
+            return
+        if not self._require_server(auth_data, server_id):
+            return
+        perms = self._server_perms(auth_data, server_id)
+        if not perms.get("commands"):
+            return self.finish_json(
+                403,
+                {
+                    "status": "error",
+                    "error": "NOT_AUTHORIZED",
+                    "error_data": self.helper.translation.translate(
+                        "validators", "insufficientPerms", auth_data[4]["lang"]
+                    ),
+                },
+            )
+        try:
+            payload = orjson.loads(self.request.body or b"{}")
+        except Exception:
+            payload = None
+        if payload is None:
+            payload = {}
+        if not isinstance(payload, dict):
+            return self.finish_json(
+                400,
+                {"status": "error", "error": "INVALID_JSON", "error_data": "Request body must be JSON"},
+            )
+        unknown = sorted(set(payload.keys()) - {"timeout_seconds"})
+        if unknown:
+            return self.finish_json(
+                400,
+                {
+                    "status": "error",
+                    "error": "INVALID_SPARK_REQUEST",
+                    "error_data": f"Unknown field(s): {', '.join(unknown)}",
+                },
+            )
+        timeout_seconds = payload.get("timeout_seconds", 30)
+        if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, int):
+            return self.finish_json(
+                400,
+                {
+                    "status": "error",
+                    "error": "INVALID_TIMEOUT",
+                    "error_data": "Timeout must be a whole number of seconds",
+                },
+            )
+        if timeout_seconds < 10 or timeout_seconds > 120:
+            return self.finish_json(
+                400,
+                {
+                    "status": "error",
+                    "error": "INVALID_TIMEOUT",
+                    "error_data": "Timeout must be between 10 and 120 seconds",
+                },
+            )
+        try:
+            state = self._spark_state(auth_data, server_id, perms)
+        except KeyError:
+            return self.finish_json(
+                404,
+                {"status": "error", "error": "SERVER_NOT_FOUND", "error_data": "Server not found"},
+            )
+        if not state["available"]:
+            return self.finish_json(
+                400,
+                {
+                    "status": "error",
+                    "error": "SPARK_UNAVAILABLE",
+                    "error_data": state["reason"] or "spark profiler is not available on this server",
+                },
+            )
+        if not state["server_running"]:
+            return self.finish_json(
+                409,
+                {
+                    "status": "error",
+                    "error": "SERVER_OFFLINE",
+                    "error_data": "Start the server before starting a spark profiler session",
+                },
+            )
+        if state["running"]:
+            active = state.get("active") or {}
+            remaining = active.get("remaining_seconds")
+            suffix = f" (~{remaining}s remaining)" if remaining is not None else ""
+            return self.finish_json(
+                409,
+                {
+                    "status": "error",
+                    "error": "SPARK_ALREADY_RUNNING",
+                    "error_data": f"A spark profiler session is already running{suffix}",
+                },
+            )
+        svr = self.controller.servers.get_server_obj_optional(server_id)
+        if svr is None:
+            return self.finish_json(
+                409, {"status": "error", "error": "SERVER_NOT_READY", "error_data": "Server is not ready"}
+            )
+        command = f"spark profiler start --timeout {timeout_seconds}"
+        self.controller.management.add_to_audit_log(
+            auth_data[4]["user_id"],
+            f"Started spark profiling session (timeout {timeout_seconds}s) via Mallard",
+            server_id=server_id,
+            source_ip=self.get_remote_ip(),
+        )
+        try:
+            sent = svr.send_command(command)
+        except Exception as exc:
+            logger.warning("Mallard spark command delivery failed: %s", exc)
+            sent = False
+        if not sent:
+            return self.finish_json(
+                409,
+                {
+                    "status": "error",
+                    "error": "SERVER_OFFLINE",
+                    "error_data": "Server is offline; the spark session was not started",
+                },
+            )
+        self.finish_json(
+            200,
+            {
+                "status": "ok",
+                "data": {
+                    "queued": True,
+                    "timeout_seconds": timeout_seconds,
+                    "message": "spark profiler starting; the report link appears here after the session completes and uploads",
                 },
             },
         )
@@ -3283,6 +3497,16 @@ def mallard_handlers(handler_args):
         (
             r"/api/v3/mallard/servers/([a-z0-9-]+)/schedules/([0-9]+)/?",
             MallardScheduleTaskHandler,
+            handler_args,
+        ),
+        (
+            r"/api/v3/mallard/servers/([a-z0-9-]+)/spark/?",
+            MallardSparkHandler,
+            handler_args,
+        ),
+        (
+            r"/api/v3/mallard/servers/([a-z0-9-]+)/spark/profile/?",
+            MallardSparkProfileHandler,
             handler_args,
         ),
         (

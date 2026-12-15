@@ -6,18 +6,22 @@
     ArrowRight,
     Clock3,
     Cpu,
+    ExternalLink,
     Gauge,
     Info,
     LoaderCircle,
     MemoryStick,
+    Play,
     RefreshCw,
     TerminalSquare,
-    Users
+    Users,
+    Zap
   } from '@lucide/svelte';
   import { api } from '../lib/api';
   import { navigate, updateQuery } from '../lib/router.svelte';
   import { themeState } from '../lib/theme.svelte';
-  import type { OverviewData, ServerRow } from '../lib/types';
+  import { toast, requestConfirm } from '../lib/ui.svelte';
+  import type { OverviewData, ServerRow, SparkData } from '../lib/types';
   import { bytes, formatTime, parseLogLevel, relativeTime } from '../lib/format';
 
   let {
@@ -37,6 +41,13 @@
   let loading = $state(true);
   let error = $state('');
   let pollTimer: number | null = null;
+  let spark = $state<SparkData | null>(null);
+  let sparkLoading = $state(false);
+  let sparkError = $state('');
+  let sparkBusy = $state(false);
+  let sparkTimeout = $state(30);
+  let sparkCheckTimer: number | null = null;
+  let sparkWatchUntil = 0;
 
   const ranges = [
     { key: '15m', label: '15m' },
@@ -58,11 +69,79 @@
     }
   }
 
+  async function loadSpark(silent = false) {
+    if (!silent) sparkLoading = true;
+    try {
+      spark = await api<SparkData>(`/servers/${serverId}/spark`);
+      sparkError = '';
+    } catch (err) {
+      if (!spark) sparkError = err instanceof Error ? err.message : 'Could not load spark status';
+    } finally {
+      sparkLoading = false;
+    }
+  }
+
   $effect(() => {
     serverId;
     range;
     load();
   });
+
+  $effect(() => {
+    serverId;
+    spark = null;
+    sparkError = '';
+    sparkWatchUntil = 0;
+    loadSpark();
+  });
+
+  function startSpark() {
+    if (!spark || sparkBusy) return;
+    if (!spark.permissions.commands) {
+      toast('Starting a spark profiler session requires the Commands permission', 'error');
+      return;
+    }
+    if (!spark.server_running) {
+      toast('Start the server before starting a spark profiler session', 'error');
+      return;
+    }
+    if (!spark.available) {
+      toast(spark.reason || 'spark is unavailable', 'error');
+      return;
+    }
+    if (spark.running) {
+      toast('A spark profiler session is already running', 'error');
+      return;
+    }
+    const timeout = Number(sparkTimeout);
+    const targetName = name;
+    requestConfirm({
+      title: `Start a spark profiling session on ${targetName}?`,
+      body: 'spark samples server threads for the chosen duration and uploads the report to spark.lucko.me, an external service, when the session completes. Profiling can add slight overhead. Review plugins/spark/config.json and do not start if you cannot share stack traces outside this host.',
+      target: targetName,
+      detail: `Timeout ${timeout}s · ${spark.source === 'plugin' ? 'spark plugin' : spark.source === 'configured' ? 'spark configured' : 'bundled profiler'} · report link retained here after upload`,
+      confirmLabel: 'Start profiling',
+      tone: 'danger',
+      onConfirm: async () => {
+        sparkBusy = true;
+        sparkError = '';
+        try {
+          await api(`/servers/${serverId}/spark/profile`, {
+            method: 'POST',
+            body: JSON.stringify({ timeout_seconds: timeout })
+          });
+          sparkWatchUntil = Date.now() + (timeout + 25) * 1000;
+          toast(`spark profiling queued for ${timeout}s`, 'success');
+          setTimeout(() => loadSpark(true), 700);
+        } catch (err) {
+          sparkError = err instanceof Error ? err.message : 'Could not start spark profiling';
+          throw err;
+        } finally {
+          sparkBusy = false;
+        }
+      }
+    });
+  }
 
   function onServerChanged(e: Event) {
     if ((e as CustomEvent<string>).detail === serverId) setTimeout(() => load(true), 900);
@@ -75,9 +154,14 @@
     pollTimer = window.setInterval(() => {
       if (document.visibilityState === 'visible') load(true);
     }, 10000);
+    sparkCheckTimer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      if (spark?.running || Date.now() < sparkWatchUntil) loadSpark(true);
+    }, 2000);
     window.addEventListener('mallard-server-changed', onServerChanged);
     return () => {
       if (pollTimer) window.clearInterval(pollTimer);
+      if (sparkCheckTimer) window.clearInterval(sparkCheckTimer);
       window.removeEventListener('mallard-server-changed', onServerChanged);
     };
   });
@@ -193,6 +277,89 @@
         {/if}
       </section>
 
+      <section class="spark-card">
+        <div class="section-head">
+          <div>
+            <h2><Zap size={15} /> spark profiler diagnostics</h2>
+            <p class="sub">Start an authorized profiling session and keep report references with this server. Detection uses real plugin files and server logs; links come only from spark's own uploaded report URLs.</p>
+          </div>
+          <div class="spark-pills">
+            {#if spark}
+              <span class="pill" class:pill-ok={spark.available} class:pill-warn={!spark.available}>{spark.available ? (spark.source === 'plugin' ? 'spark plugin' : spark.source === 'configured' ? 'spark configured' : 'spark bundled') : 'Not detected'}</span>
+              {#if spark.running}<span class="pill pill-info"><LoaderCircle size={11} class="spin" /> Profiling</span>{/if}
+            {/if}
+            <button class="icon-btn" onclick={() => loadSpark(true)} aria-label="Refresh spark status" title="Refresh spark status"><RefreshCw size={14} class={sparkLoading ? 'spin' : ''} /></button>
+          </div>
+        </div>
+        {#if sparkError && !spark}
+          <div class="empty compact error"><AlertTriangle size={16} /><div><strong>Could not load spark status</strong><p>{sparkError}</p></div></div>
+        {:else if sparkLoading && !spark}
+          <div class="loading"><LoaderCircle size={16} class="spin" /> Checking spark profiler…</div>
+        {:else if spark}
+          <div class="spark-layout">
+            <div class="spark-main">
+              {#if !spark.available}
+                <div class="empty compact">
+                  <Info size={16} />
+                  <div><strong>spark profiler is not available on this server</strong><p>{spark.reason}</p></div>
+                </div>
+              {:else}
+                <p class="spark-reason"><Info size={13} /> {spark.reason}. Server is {spark.server_running ? 'online' : 'offline'}.</p>
+                {#if spark.running && spark.active}
+                  <div class="spark-active" role="status">
+                    <div class="spark-active-head">
+                      <span><LoaderCircle size={13} class="spin" /> <strong>Profiling in progress</strong></span>
+                      <span class="tabular">{spark.active.remaining_seconds}s remaining{spark.active.wrapping_up ? ' · uploading soon' : ''}</span>
+                    </div>
+                    <div class="spark-bar"><span style={`width:${Math.min(100, Math.round((spark.active.elapsed_seconds / Math.max(1, spark.active.timeout_seconds)) * 100))}%`}></span></div>
+                    <small>Started {formatTime(spark.active.started_at)} · timeout {spark.active.timeout_seconds}s · uploads to spark.lucko.me, then the report link is retained below.</small>
+                  </div>
+                {/if}
+                <div class="spark-controls">
+                  <label class="spark-timeout">
+                    <span>Session timeout</span>
+                    <select bind:value={sparkTimeout} disabled={sparkBusy || spark.running}>
+                      <option value={30}>30 seconds</option>
+                      <option value={45}>45 seconds</option>
+                      <option value={60}>60 seconds</option>
+                      <option value={90}>90 seconds</option>
+                      <option value={120}>120 seconds</option>
+                    </select>
+                  </label>
+                  <button class="btn btn-primary" onclick={startSpark} disabled={sparkBusy || spark.running || !spark.server_running || !spark.permissions.commands}>
+                    {#if sparkBusy}<LoaderCircle size={13} class="spin" /> Starting…{:else}<Play size={13} /> Start spark profile{/if}
+                  </button>
+                </div>
+                {#if !spark.permissions.commands}
+                  <p class="spark-hint"><Info size={12} /> Starting a profiling session requires the Commands permission on this server; report links remain visible read-only.</p>
+                {:else if !spark.server_running}
+                  <p class="spark-hint"><Info size={12} /> Start the server from Overview before profiling; the server must be online to run spark.</p>
+                {:else if spark.running}
+                  <p class="spark-hint"><Info size={12} /> One session runs at a time. The report link appears below automatically when upload finishes.</p>
+                {/if}
+                {#if sparkError}<div class="spark-error" role="alert"><AlertTriangle size={13} /><span>{sparkError}</span></div>{/if}
+                <p class="spark-warning"><AlertTriangle size={13} /> {spark.external_notice}</p>
+              {/if}
+            </div>
+            <div class="spark-side">
+              <div class="spark-side-head"><strong>Retained reports</strong><span class="pill">{spark.reports.length}</span></div>
+              {#if spark.reports.length === 0}
+                <p class="spark-empty">No spark report links retained yet. Links are discovered from the server log after a profiling session uploads and kept in a bounded per-server list.</p>
+              {:else}
+                <ul class="spark-reports">
+                  {#each spark.reports as report (report.url)}
+                    <li>
+                      <a href={report.url} target="_blank" rel="noopener noreferrer"><span class="mono">{report.id}</span><ExternalLink size={11} /></a>
+                      <small>{report.created_at ? relativeTime(report.created_at) : 'time unknown'} · {report.source}</small>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+            </div>
+          </div>
+        {/if}
+      </section>
+
       <div class="two-col">
         <section class="section">
           <div class="section-head">
@@ -269,6 +436,37 @@
   .chart-box { border: 1px solid var(--border); border-radius: 9px; background: var(--surface); padding: 12px 10px 6px; }
   .chart-note { display: flex; align-items: center; gap: 5px; margin: 7px 0 0; color: var(--faint); font-size: 10.5px; }
   .stale { color: var(--warn); }
+  .spark-card { margin-bottom: 22px; padding: 13px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+  .spark-pills { display: flex; align-items: center; gap: 6px; flex: none; }
+  .spark-layout { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(220px, 0.65fr); gap: 18px; }
+  .spark-main { min-width: 0; display: grid; gap: 8px; align-content: start; }
+  .spark-reason { display: flex; align-items: flex-start; gap: 5px; margin: 0; color: var(--muted); font-size: 11.5px; line-height: 1.45; }
+  .spark-reason :global(svg) { flex: none; margin-top: 1px; }
+  .spark-active { display: grid; gap: 6px; padding: 9px 10px; border: 1px solid color-mix(in srgb, var(--info) 30%, transparent); border-radius: 8px; background: var(--info-soft); color: var(--info); }
+  .spark-active-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 11.5px; flex-wrap: wrap; }
+  .spark-active-head span { display: inline-flex; align-items: center; gap: 5px; }
+  .spark-active small { color: var(--muted); font-size: 10.5px; line-height: 1.4; }
+  .spark-bar { height: 5px; border-radius: 999px; background: color-mix(in srgb, var(--info) 18%, transparent); overflow: hidden; }
+  .spark-bar span { display: block; height: 100%; border-radius: inherit; background: var(--info); transition: width 0.4s ease; }
+  .spark-controls { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px; }
+  .spark-timeout { display: grid; gap: 4px; font-size: 11px; font-weight: 550; color: var(--muted); }
+  .spark-timeout select { height: 32px; min-width: 135px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-elevated); color: var(--text); font-size: 12px; outline: none; }
+  .spark-timeout select:focus { border-color: var(--accent); }
+  .spark-hint { display: flex; align-items: flex-start; gap: 5px; margin: 0; color: var(--faint); font-size: 10.5px; line-height: 1.45; }
+  .spark-hint :global(svg) { flex: none; margin-top: 1px; }
+  .spark-warning { display: flex; align-items: flex-start; gap: 6px; margin: 2px 0 0; padding: 7px 8px; border: 1px solid color-mix(in srgb, var(--warning) 30%, transparent); border-radius: 6px; background: color-mix(in srgb, var(--warning) 8%, transparent); color: var(--text-soft); font-size: 10.5px; line-height: 1.45; }
+  .spark-warning :global(svg) { flex: none; margin-top: 1px; color: var(--warning); }
+  .spark-error { display: flex; align-items: flex-start; gap: 6px; padding: 8px 9px; border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent); border-radius: 6px; background: var(--danger-soft); color: var(--danger); font-size: 11.5px; line-height: 1.4; }
+  .spark-side { border-left: 1px solid var(--border); padding-left: 16px; min-width: 0; }
+  .spark-side-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-size: 12px; }
+  .spark-side-head strong { font-size: 11.5px; font-weight: 610; color: var(--text-soft); }
+  .spark-empty { margin: 0; color: var(--faint); font-size: 10.5px; line-height: 1.45; }
+  .spark-reports { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .spark-reports li { display: grid; gap: 1px; padding: 6px 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-elevated); }
+  .spark-reports a { display: inline-flex; align-items: center; justify-content: space-between; gap: 6px; color: var(--accent-bright); text-decoration: none; font-size: 11.5px; }
+  .spark-reports a:hover { text-decoration: underline; text-underline-offset: 2px; }
+  .spark-reports small { color: var(--faint); font-size: 10px; }
+  .empty.error { border-color: color-mix(in srgb, var(--danger) 35%, transparent); color: var(--danger); }
   .two-col { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 24px; }
   .side { border-left: 1px solid var(--border); padding-left: 22px; }
   .event-list { border: 1px solid var(--border); border-radius: 8px; background: var(--bg-elevated); max-height: 230px; overflow: auto; padding: 5px 0; font-size: 11.5px; line-height: 1.6; }
@@ -297,6 +495,8 @@
     .metric:nth-child(-n + 3) { border-bottom: 1px solid var(--border); }
     .two-col { grid-template-columns: 1fr; }
     .side { border-left: none; border-top: 1px solid var(--border); padding-left: 0; padding-top: 18px; }
+    .spark-layout { grid-template-columns: 1fr; }
+    .spark-side { border-left: none; border-top: 1px solid var(--border); padding-left: 0; padding-top: 12px; }
   }
   @media (max-width: 680px) {
     .page { padding: 16px 14px 32px; }
