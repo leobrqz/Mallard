@@ -41,7 +41,7 @@
   }: {
     me: MeData;
     activeServer: ServerRow | null;
-    page: Section | 'home' | 'notfound' | 'settings' | 'access' | 'audit' | 'security';
+    page: Section | 'home' | 'notfound' | 'settings' | 'access' | 'audit' | 'security' | 'alerts';
     onLogout: () => void;
     children: Snippet;
   } = $props();
@@ -68,7 +68,8 @@
     settings: 'Settings',
     access: 'Users & roles',
     audit: 'Audit log',
-    security: 'Security'
+    security: 'Security',
+    alerts: 'Retention & alerts'
   };
 
   function selectServer(server: ServerRow, section?: Section) {
@@ -236,7 +237,7 @@
         <ShieldCheck size={13} />
         <span>Crafty {me.product.version} · GPLv3</span>
       </div>
-      <button class="nav-item sub" class:active={page === 'settings' || page === 'access' || page === 'audit' || page === 'security'} onclick={() => { navigate('/mallard/settings'); ui.mobileNavOpen = false; }}>
+      <button class="nav-item sub" class:active={page === 'settings' || page === 'access' || page === 'audit' || page === 'security' || page === 'alerts'} onclick={() => { navigate('/mallard/settings'); ui.mobileNavOpen = false; }}>
         <SettingsIcon size={14} />
         <span>Settings &amp; integrations</span>
       </button>

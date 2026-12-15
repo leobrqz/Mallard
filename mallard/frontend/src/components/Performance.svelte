@@ -21,7 +21,7 @@
   import { navigate, updateQuery } from '../lib/router.svelte';
   import { themeState } from '../lib/theme.svelte';
   import { toast, requestConfirm } from '../lib/ui.svelte';
-  import type { OverviewData, ServerRow, SparkData } from '../lib/types';
+  import type { HistoryData, OverviewData, ServerRow, SparkData } from '../lib/types';
   import { bytes, formatTime, parseLogLevel, relativeTime } from '../lib/format';
 
   let {
@@ -48,6 +48,11 @@
   let sparkTimeout = $state(30);
   let sparkCheckTimer: number | null = null;
   let sparkWatchUntil = 0;
+  let hist = $state<HistoryData | null>(null);
+  let histRange = $state('1h');
+  let histLoading = $state(false);
+  let histError = $state('');
+  const histRanges = ['15m', '1h', '6h', '24h', '7d', '30d'];
 
   const ranges = [
     { key: '15m', label: '15m' },
@@ -93,6 +98,26 @@
     sparkError = '';
     sparkWatchUntil = 0;
     loadSpark();
+  });
+
+  async function loadHist(silent = false) {
+    if (!silent) histLoading = true;
+    try {
+      hist = await api<HistoryData>(`/servers/${serverId}/history?range=${histRange}`);
+      histError = '';
+    } catch (err) {
+      if (!hist) histError = err instanceof Error ? err.message : 'Could not load retained history';
+    } finally {
+      histLoading = false;
+    }
+  }
+
+  $effect(() => {
+    serverId;
+    histRange;
+    hist = null;
+    histError = '';
+    loadHist();
   });
 
   function startSpark() {
@@ -152,7 +177,10 @@
       PerformanceChart = m.default;
     });
     pollTimer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') load(true);
+      if (document.visibilityState === 'visible') {
+        load(true);
+        loadHist(true);
+      }
     }, 10000);
     sparkCheckTimer = window.setInterval(() => {
       if (document.visibilityState !== 'visible') return;
@@ -274,6 +302,49 @@
           </p>
         {:else}
           <div class="empty"><LoaderCircle size={17} class="spin" /><div><strong>Loading chart modules…</strong><p>The performance data is ready; chart modules load on demand.</p></div></div>
+        {/if}
+      </section>
+
+      <section class="section retained-section">
+        <div class="section-head">
+          <div>
+            <h2><Clock3 size={15} /> Retained history · Mallard store</h2>
+            <p class="sub">
+              Separate bounded SQLite metrics store with 15m, 1h, 6h, 24h, 7d and 30d ranges. Older ranges average into buckets; missing samples stay as gaps, never zero.
+            </p>
+          </div>
+          <div class="range-tabs" role="tablist" aria-label="Retained history range">
+            {#each histRanges as r (r)}
+              <button class="range-tab" class:active={histRange === r} role="tab" aria-selected={histRange === r} onclick={() => (histRange = r)}>{r}</button>
+            {/each}
+          </div>
+        </div>
+        {#if histError && !hist}
+          <div class="empty compact error"><AlertTriangle size={16} /><div><strong>Could not load retained history</strong><p>{histError}</p></div></div>
+        {:else if histLoading && !hist}
+          <div class="loading"><LoaderCircle size={16} class="spin" /> Loading retained samples…</div>
+        {:else if hist}
+          {#if hist.points.length === 0}
+            <div class="empty">
+              <Clock3 size={18} />
+              <div>
+                <strong>No retained samples in this {histRange} range yet</strong>
+                <p>Mallard's background collector records a host and per-server sample every {hist.sample_interval_seconds ?? 30}s and keeps {hist.retention_days ?? 30} days. New samples appear here automatically.</p>
+              </div>
+            </div>
+          {:else if PerformanceChart}
+            <div class="chart-box">
+              <PerformanceChart points={hist.points} theme={themeState.theme} range={histRange} />
+            </div>
+          {:else}
+            <div class="empty"><LoaderCircle size={17} class="spin" /><div><strong>Loading chart modules…</strong><p>The retained samples are ready; chart modules load on demand.</p></div></div>
+          {/if}
+          {#if hist.points.length > 0}
+            <p class="chart-note">
+              <Clock3 size={12} /> {hist.points.length} buckets from {hist.samples} samples · {histRange} · bucket {hist.bucket_seconds}s · source: Mallard retention store
+              {#if hist.oldest_sample}<span>· oldest retained {formatTime(hist.oldest_sample)}</span>{/if}
+            </p>
+          {/if}
         {/if}
       </section>
 
@@ -436,6 +507,7 @@
   .chart-box { border: 1px solid var(--border); border-radius: 9px; background: var(--surface); padding: 12px 10px 6px; }
   .chart-note { display: flex; align-items: center; gap: 5px; margin: 7px 0 0; color: var(--faint); font-size: 10.5px; }
   .stale { color: var(--warn); }
+  .retained-section { margin-bottom: 4px; }
   .spark-card { margin-bottom: 22px; padding: 13px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
   .spark-pills { display: flex; align-items: center; gap: 6px; flex: none; }
   .spark-layout { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(220px, 0.65fr); gap: 18px; }

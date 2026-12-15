@@ -28,6 +28,18 @@ from urllib.parse import urlparse
 from app.classes.helpers.helpers import Helpers
 from app.classes.mallard.bridge import get_bridge_provider
 from app.classes.mallard.catalog import build_catalog
+from app.classes.mallard.monitoring import (
+    DEFAULT_RULES,
+    get_active_alerts,
+    get_alert_events,
+    get_collector,
+    get_history,
+    get_monitoring_stats,
+    load_config as load_monitoring_config,
+    mask_webhook_url,
+    save_config as save_monitoring_config,
+    validate_config_update,
+)
 from app.classes.mallard.spark import (
     analyze_spark_log,
     detect_spark,
@@ -517,6 +529,7 @@ class MallardMeHandler(MallardApiHandler):
         if not auth_data:
             return
         user = auth_data[4]
+        get_collector(self.controller, self.helper, self.controller.project_root)
         servers = [
             self._server_row(auth_data, server) for server in auth_data[0]
         ]
@@ -585,6 +598,9 @@ class MallardOverviewHandler(MallardApiHandler):
                     },
                     "recent_logs": logs["lines"][-40:],
                     "logs_allowed": logs["permission"],
+                    "active_alerts": get_active_alerts(
+                        self.controller.project_root, server_id
+                    ),
                 },
             },
         )
@@ -1952,6 +1968,278 @@ class MallardIntegrationsHandler(MallardApiHandler):
                 },
             },
         )
+
+
+class MallardAlertsHandler(MallardApiHandler):
+    def get(self, server_id: str | None = None):
+        auth_data = self.authenticate_user()
+        if not auth_data:
+            return
+        server_filter = server_id or self.get_query_argument("server_id", "")
+        if server_filter and not self._require_server(auth_data, server_filter):
+            return
+        project_root = self.controller.project_root
+        get_collector(self.controller, self.helper, project_root)
+        config = load_monitoring_config(project_root)
+        allowed_ids = self._authorized_ids(auth_data)
+        if server_filter:
+            active = get_active_alerts(project_root, server_filter)
+            events = get_alert_events(project_root, server_filter, 100)
+            rules_out = [
+                {
+                    "id": rule_id,
+                    "label": rule.get("label", rule_id),
+                    "description": rule.get("description", ""),
+                    "enabled": bool(rule.get("enabled")),
+                    "threshold": rule.get("threshold"),
+                    "unit": rule.get("unit", ""),
+                    "duration_seconds": rule.get("duration_seconds"),
+                    "cooldown_seconds": rule.get("cooldown_seconds"),
+                    "recovery_message": rule.get("recovery_message", ""),
+                }
+                for rule_id, rule in config["rules"].items()
+            ]
+        else:
+            all_active = get_active_alerts(project_root)
+            all_events = get_alert_events(project_root, None, 200)
+            active = [
+                item
+                for item in all_active
+                if item.get("server_id") is None or str(item.get("server_id")) in allowed_ids
+            ]
+            events = [
+                item
+                for item in all_events
+                if item.get("server_id") is None or str(item.get("server_id")) in allowed_ids
+            ][:100]
+            rules_out = [
+                {
+                    "id": rule_id,
+                    "label": rule.get("label", rule_id),
+                    "description": rule.get("description", ""),
+                    "enabled": bool(rule.get("enabled")),
+                    "threshold": rule.get("threshold"),
+                    "unit": rule.get("unit", ""),
+                    "duration_seconds": rule.get("duration_seconds"),
+                    "cooldown_seconds": rule.get("cooldown_seconds"),
+                    "recovery_message": rule.get("recovery_message", ""),
+                }
+                for rule_id, rule in config["rules"].items()
+            ]
+        self.finish_json(
+            200,
+            {
+                "status": "ok",
+                "data": {
+                    "server_id": server_filter or None,
+                    "active": active,
+                    "events": events,
+                    "rules": rules_out,
+                },
+            },
+        )
+
+
+class MallardAlertsSettingsHandler(MallardApiHandler):
+    def _require_super(self):
+        auth_data = self.authenticate_user()
+        if not auth_data:
+            return None
+        if not self.is_superuser(auth_data):
+            self.finish_json(
+                403,
+                {
+                    "status": "error",
+                    "error": "NOT_AUTHORIZED",
+                    "error_data": "Retention and alert settings require a superuser session",
+                },
+            )
+            return None
+        return auth_data
+
+    def _settings_payload(self, collector) -> dict:
+        project_root = self.controller.project_root
+        config = load_monitoring_config(project_root)
+        return {
+            "config": {
+                "retention_days": int(config["retention_days"]),
+                "sample_interval_seconds": int(config["sample_interval_seconds"]),
+                "discord_enabled": bool(config["discord_enabled"]),
+                "discord_webhook_url_masked": mask_webhook_url(
+                    str(config.get("discord_webhook_url") or "")
+                ),
+                "has_discord_webhook": bool(config.get("discord_webhook_url")),
+                "rules": config["rules"],
+            },
+            "stats": get_monitoring_stats(project_root, collector),
+            "active": get_active_alerts(project_root),
+            "recent_events": get_alert_events(project_root, None, 60),
+            "ranges": ["15m", "1h", "6h", "24h", "7d", "30d", "custom"],
+            "notes": [
+                "Metrics samples are stored in a separate SQLite database (app/config/db/mallard_metrics.sqlite), bounded by retention days and row caps.",
+                "slow_ticks waits honestly for TPS/MSPT telemetry, which is not collected yet.",
+                "Discord notifications send compact alert text to the configured webhook; the URL is write-only and never returned by the API.",
+            ],
+        }
+
+    def get(self):
+        auth_data = self._require_super()
+        if not auth_data:
+            return
+        collector = get_collector(
+            self.controller, self.helper, self.controller.project_root
+        )
+        self.finish_json(200, {"status": "ok", "data": self._settings_payload(collector)})
+
+    def patch(self):
+        auth_data = self._require_super()
+        if not auth_data:
+            return
+        try:
+            payload = orjson.loads(self.request.body or b"{}")
+        except Exception:
+            payload = None
+        project_root = self.controller.project_root
+        current = load_monitoring_config(project_root)
+        updated, err = validate_config_update(current, payload)
+        if updated is None:
+            return self.finish_json(
+                400, {"status": "error", "error": "INVALID_ALERT_SETTINGS", "error_data": err}
+            )
+        save_monitoring_config(project_root, updated)
+        collector = get_collector(self.controller, self.helper, project_root)
+        collector.poke()
+        changed = sorted(payload.keys())
+        self.controller.management.add_to_audit_log(
+            auth_data[4]["user_id"],
+            f"updated retention/alert settings ({', '.join(changed)}) via Mallard",
+            server_id=None,
+            source_ip=self.get_remote_ip(),
+        )
+        self.finish_json(200, {"status": "ok", "data": self._settings_payload(collector)})
+
+
+class MallardAlertsTestDiscordHandler(MallardApiHandler):
+    def post(self):
+        auth_data = self.authenticate_user()
+        if not auth_data:
+            return
+        if not self.is_superuser(auth_data):
+            return self.finish_json(
+                403,
+                {"status": "error", "error": "NOT_AUTHORIZED", "error_data": "Requires a superuser session"},
+            )
+        project_root = self.controller.project_root
+        config = load_monitoring_config(project_root)
+        url = str(config.get("discord_webhook_url") or "")
+        if not url:
+            return self.finish_json(
+                400,
+                {
+                    "status": "error",
+                    "error": "NO_DISCORD_WEBHOOK",
+                    "error_data": "Save a Discord webhook URL before sending a test",
+                },
+            )
+        try:
+            import requests as _requests
+
+            response = _requests.post(
+                url,
+                json={"content": "Mallard test alert: Discord notifications are configured."},
+                timeout=5,
+            )
+            ok = 200 <= response.status_code < 300
+            status_code = response.status_code
+        except Exception as exc:
+            logger.warning("Mallard Discord test failed: %s", type(exc).__name__)
+            ok = False
+            status_code = None
+        if not ok:
+            return self.finish_json(
+                502,
+                {
+                    "status": "error",
+                    "error": "DISCORD_TEST_FAILED",
+                    "error_data": (
+                        f"Discord webhook responded with HTTP {status_code}"
+                        if status_code is not None
+                        else "Could not reach the Discord webhook"
+                    ),
+                },
+            )
+        self.controller.management.add_to_audit_log(
+            auth_data[4]["user_id"],
+            "sent a Discord alert test notification via Mallard",
+            server_id=None,
+            source_ip=self.get_remote_ip(),
+        )
+        self.finish_json(200, {"status": "ok", "data": {"sent": True, "status_code": status_code}})
+
+
+class MallardAlertsCollectHandler(MallardApiHandler):
+    def post(self):
+        auth_data = self.authenticate_user()
+        if not auth_data:
+            return
+        if not self.is_superuser(auth_data):
+            return self.finish_json(
+                403,
+                {"status": "error", "error": "NOT_AUTHORIZED", "error_data": "Requires a superuser session"},
+            )
+        collector = get_collector(
+            self.controller, self.helper, self.controller.project_root
+        )
+        summary = collector.collect_once()
+        summary["active"] = get_active_alerts(self.controller.project_root)
+        self.finish_json(200, {"status": "ok", "data": summary})
+
+
+class MallardServerHistoryHandler(MallardApiHandler):
+    def get(self, server_id: str):
+        auth_data = self.authenticate_user()
+        if not auth_data:
+            return
+        if not self._require_server(auth_data, server_id):
+            return
+        get_collector(self.controller, self.helper, self.controller.project_root)
+        range_key = self.get_query_argument("range", "1h").strip().lower()
+        from_ts = None
+        to_ts = None
+        if range_key not in ("15m", "1h", "6h", "24h", "7d", "30d", "custom"):
+            return self.finish_json(
+                400,
+                {
+                    "status": "error",
+                    "error": "INVALID_RANGE",
+                    "error_data": "Range must be one of 15m, 1h, 6h, 24h, 7d, 30d or custom",
+                },
+            )
+        if range_key == "custom":
+            try:
+                from_ts = int(self.get_query_argument("from"))
+                to_ts = int(self.get_query_argument("to"))
+            except Exception:
+                return self.finish_json(
+                    400,
+                    {
+                        "status": "error",
+                        "error": "INVALID_RANGE",
+                        "error_data": "Custom range requires integer from and to epoch seconds",
+                    },
+                )
+        try:
+            history = get_history(
+                self.controller.project_root, server_id, range_key, from_ts, to_ts
+            )
+        except ValueError as exc:
+            return self.finish_json(
+                400, {"status": "error", "error": "INVALID_RANGE", "error_data": str(exc)}
+            )
+        config = load_monitoring_config(self.controller.project_root)
+        history["retention_days"] = int(config["retention_days"])
+        history["sample_interval_seconds"] = int(config["sample_interval_seconds"])
+        self.finish_json(200, {"status": "ok", "data": history})
 
 
 class MallardSparkMixin(MallardApiHandler):
@@ -3497,6 +3785,31 @@ def mallard_handlers(handler_args):
         (
             r"/api/v3/mallard/servers/([a-z0-9-]+)/schedules/([0-9]+)/?",
             MallardScheduleTaskHandler,
+            handler_args,
+        ),
+        (
+            r"/api/v3/mallard/alerts/?",
+            MallardAlertsHandler,
+            handler_args,
+        ),
+        (
+            r"/api/v3/mallard/alerts/settings/?",
+            MallardAlertsSettingsHandler,
+            handler_args,
+        ),
+        (
+            r"/api/v3/mallard/alerts/test-discord/?",
+            MallardAlertsTestDiscordHandler,
+            handler_args,
+        ),
+        (
+            r"/api/v3/mallard/alerts/collect/?",
+            MallardAlertsCollectHandler,
+            handler_args,
+        ),
+        (
+            r"/api/v3/mallard/servers/([a-z0-9-]+)/history/?",
+            MallardServerHistoryHandler,
             handler_args,
         ),
         (

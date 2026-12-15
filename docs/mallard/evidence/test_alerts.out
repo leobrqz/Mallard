@@ -1,0 +1,70 @@
+PASS unauth alerts settings rejected 403 :: 403
+PASS viewer alerts settings rejected 403 :: 403
+PASS viewer alerts settings PATCH rejected 403 :: 403
+PASS viewer manual collect rejected 403 :: 403
+PASS viewer can read alerts for own server :: 200
+PASS unauth history rejected 403 :: 403
+PASS viewer can read retained history for own server :: 200
+PASS unknown settings field rejected 400 :: (400, '{"status":"error","error":"INVALID_ALERT_SETTINGS","error_data":"Unknown field(s): bogus"}')
+PASS retention 0 rejected 400 :: (400, '{"status":"error","error":"INVALID_ALERT_SETTINGS","error_data":"Retention must be between 1 and 90 days"}')
+PASS retention 91 rejected 400 :: (400, '{"status":"error","error":"INVALID_ALERT_SETTINGS","error_data":"Retention must be between 1 and 90 days"}')
+PASS sample interval 1 rejected 400 :: (400, '{"status":"error","error":"INVALID_ALERT_SETTINGS","error_data":"Sample interval must be between 2 and 300 sec')
+PASS sample interval 301 rejected 400 :: (400, '{"status":"error","error":"INVALID_ALERT_SETTINGS","error_data":"Sample interval must be between 2 and 300 sec')
+PASS non-http webhook rejected 400 :: (400, '{"status":"error","error":"INVALID_ALERT_SETTINGS","error_data":"Discord webhook URL must start with http:// o')
+PASS unknown rule rejected 400 :: (400, '{"status":"error","error":"INVALID_ALERT_SETTINGS","error_data":"Unknown rule(s): nope"}')
+PASS high_cpu threshold 0 rejected 400 :: (400, '{"status":"error","error":"INVALID_ALERT_SETTINGS","error_data":"high_cpu.threshold must be between 0 and 100 ')
+PASS low_disk threshold 101 rejected 400 :: (400, '{"status":"error","error":"INVALID_ALERT_SETTINGS","error_data":"low_disk.threshold must be between 0 and 100 ')
+PASS negative duration rejected 400 :: (400, '{"status":"error","error":"INVALID_ALERT_SETTINGS","error_data":"high_cpu.duration_seconds must be a whole num')
+PASS server_unavailable numeric threshold rejected 400 :: (400, '{"status":"error","error":"INVALID_ALERT_SETTINGS","error_data":"server_unavailable does not take a numeric th')
+PASS invalid history range rejected 400 :: 400
+PASS invalid custom history range rejected 400 :: 400
+PASS retention and discord settings saved :: (200, '{"status":"ok","data":{"config":{"retention_days":7,"sample_interval_seconds":30,"discord_enabled":true,"discord_webhook')
+PASS settings response masks discord URL and never returns secret URL :: http://127.0.0.1:62712/…
+PASS alert rules patched :: (200, '{"status":"ok","data":{"config":{"retention_days":7,"sample_interval_seconds":30,"discord_enabled":true,"discord_webhook')
+PASS Discord test endpoint sends to stub webhook :: (200, '{"status":"ok","data":{"sent":true,"status_code":204}}', 1)
+PASS manual collect writes samples, fires low_disk and reports prune counters :: {'ts': 1797360636, 'samples_written': 1, 'host': {'cpu': 6.2, 'mem_percent': 56.0, 'disk_free_percent': 13.8, 'disk_free_bytes': 70533902336}, 'pruned': {'host_deleted': 0, 'server_deleted': 0, 'events_deleted': 0}, 'active': [{'key': 'host:low_disk', 'rule_id': 'low_disk', 'label': 'Low host disk space', 'server_id': None, 'since': '2026-12-15T15:50:36', 'last_notified': '2026-12-15T15:50:36', 'value': 13.8, 'message': 'Host disk free space 13.8% is at or below 99.9% (free 70533902336 bytes)', 'severity': 'warning'}]}
+PASS firing alert delivered to Discord stub :: [{'content': '[ALERT] Host disk free space 13.8% is at or below 99.9% (free 70533935104 bytes)'}]
+PASS old sample physically pruned from metrics DB
+PASS alerts API shows active low_disk and firing event with Discord sent :: [{'id': 9, 'time': '2026-12-15T15:50:36', 'server_id': None, 'rule_id': 'low_disk', 'kind': 'firing', 'severity': 'warning', 'message': 'Host disk free space 13.8% is at or below 99.9% (free 70533935104 bytes)', 'value': 13.8, 'discord_status': 'sent'}]
+PASS cooldown elapsed emits reminder event :: Host disk free space 13.8% is at or below 99.9% (free 70533935104 bytes) (reminder; still active after 1s notice cooldown)
+PASS retained history returns downsample points with fields :: [{'t': '2026-12-15T15:50:00', 'ts': 1797360600, 'online': 0, 'max': 0, 'cpu': 21.33, 'mem_mb': 303.2, 'mem_percent': 1.0, 'running': True, 'samples': 3}]
+PASS custom history range returns buckets :: 10
+PASS Overview shows backend active alert with message :: Survival
+Paper 1.21.4
+Online
+
+Mallard disposable test · World Survival · Sampled just now
+
+Restart
+Stop
+Alert · Low host disk space Host disk free space 13.8% is at or below 99.9% (free 70533935104 bytes) · active since 
+PASS Alerts page shows active low_disk alert, stats and event timeline :: Retention & alerts
+Superuser
+10 host · 10 server samples
+
+Bounded local metric retention in a separate SQLite store, configurable alert rules with minimum durations/cooldowns/recovery messages, and optional Discord notif
+PASS Alerts page masks Discord webhook and never embeds secret URL
+PASS Rules list includes all five rules with slow_ticks honest unavailable note
+PASS Collect sample now button adds a sample :: (10, 11)
+PASS Retention form persists days and interval :: (8, 31)
+PASS Rule card saves threshold and recovery message :: {'label': 'High process CPU', 'description': 'Server Java process CPU percentage is at or above the threshold.', 'enabled': True, 'threshold': 80.0, 'unit': '%', 'duration_seconds': 60, 'cooldown_seconds': 300, 'recovery_message': 'CPU recovered via UI'}
+PASS UI Discord test hits stub webhook :: [{'content': 'Mallard test alert: Discord notifications are configured.'}]
+PASS Clear webhook removes stored URL and mask :: {'retention_days': 8, 'sample_interval_seconds': 31, 'discord_enabled': True, 'discord_webhook_url_masked': '', 'has_discord_webhook': False, 'rules': {'server_unavailable': {'label': 'Game unavailable', 'description': 'Server process is stopped or Crafty marked it crashed.', 'enabled': False, 'threshold': None, 'unit': '', 'duration_seconds': 60, 'cooldown_seconds': 300, 'recovery_message': 'Server is running again.'}, 'high_cpu': {'label': 'High process CPU', 'description': 'Server Java process CPU percentage is at or above the threshold.', 'enabled': True, 'threshold': 80.0, 'unit': '%', 'duration_seconds': 60, 'cooldown_seconds': 300, 'recovery_message': 'CPU recovered via UI'}, 'high_memory': {'label': 'High process memory', 'description': 'Server process memory percentage is at or above the threshold.', 'enabled': False, 'threshold': 90.0, 'unit': '%', 'duration_seconds': 60, 'cooldown_seconds': 300, 'recovery_message': 'Process memory returned below the threshold.'}, 'low_disk': {'label': 'Low host disk space', 'description': 'Free space percentage on the server drive is at or below the threshold.', 'enabled': True, 'threshold': 99.9, 'unit': '% free', 'duration_seconds': 0, 'cooldown_seconds': 1, 'recovery_message': 'Disk space recovered in test'}, 'slow_ticks': {'label': 'Slow ticks (MSPT)', 'description': 'Server tick duration is above the threshold. Requires TPS/MSPT telemetry, which is not collected yet, so this rule waits honestly without fabricating data.', 'enabled': False, 'threshold': 50.0, 'unit': 'mspt', 'duration_seconds': 60, 'cooldown_seconds': 300, 'recovery_message': 'Tick duration recovered below the threshold.'}}}
+PASS UI saves replacement webhook while staying masked and absent from DOM
+PASS resolved event sent to Discord stub with recovery message :: [{'content': '[RESOLVED] host: Low host disk space resolved — Disk space recovered in test'}]
+PASS resolved event recorded and active alert cleared :: [{'id': 16, 'time': '2026-12-15T15:50:47', 'server_id': None, 'rule_id': 'low_disk', 'kind': 'resolved', 'severity': 'info', 'message': 'host: Low host disk space resolved — Disk space recovered in test', 'value': 13.8, 'discord_status': 'sent'}, {'id': 15, 'time': '2026-12-15T15:50:46', 'server_id': None, 'rule_id': 'low_disk', 'kind': 'firing', 'severity': 'warning', 'message': 'Host disk free space 13.8% is at or below 99.9% (free 70529204224 bytes) (reminder; still active after 1s notice cooldown)', 'value': 13.8, 'discord_status': 'sent'}]
+PASS UI event timeline shows resolved entry and no active alert card :: Retention & alerts
+Superuser
+16 host · 16 server samples
+
+Bounded local metric retention in a separate SQLite store, configurable alert rules with minimum durations/cooldowns/recovery messages, and optional Discord notif
+PASS Performance retained history section renders real buckets
+PASS Retained history 7d range requests bucket 3600s :: Retained history · Mallard store
+
+Separate bounded SQLite metrics store with 15m, 1h, 6h, 24h, 7d and 30d ranges. Older ranges average into buckets; missing samples stay as gaps, n
+PASS mobile Alerts no horizontal overflow :: {'sw': 390, 'iw': 390}
+PASS Non-superuser sees denied state on Retention & alerts page
+PASS no page errors in alerts test
+PASS configuration reset to defaults :: (200, '{"status":"ok","data":{"config":{"retention_days":30,"sample_interval_seconds":30,"discord_enabled":')
+
+TOTAL 50 PASS 50 FAIL 0

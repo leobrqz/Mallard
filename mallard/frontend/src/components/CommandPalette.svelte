@@ -561,6 +561,17 @@
           navigate('/mallard/settings/audit');
         }
       });
+      items.push({
+        id: 'alerts',
+        title: 'Open Retention & alerts',
+        subtitle: 'Bounded metrics history, alert rules and Discord notifications',
+        group: 'Preferences',
+        icon: Activity,
+        action: () => {
+          close();
+          navigate('/mallard/settings/alerts');
+        }
+      });
     }
     items.push({
       id: 'settings',

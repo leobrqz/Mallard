@@ -69,6 +69,86 @@ export interface HistoryPoint {
   running: boolean;
 }
 
+export interface ActiveAlert {
+  key: string;
+  rule_id: string;
+  label: string;
+  server_id: string | null;
+  since: string | null;
+  last_notified: string | null;
+  value: number | null;
+  message: string;
+  severity: string;
+}
+
+export interface AlertEvent {
+  id: number;
+  time: string | null;
+  server_id: string | null;
+  rule_id: string;
+  kind: string;
+  severity: string;
+  message: string;
+  value: number | null;
+  discord_status: string;
+}
+
+export interface AlertRuleConfig {
+  label: string;
+  description: string;
+  enabled: boolean;
+  threshold: number | null;
+  unit: string;
+  duration_seconds: number;
+  cooldown_seconds: number;
+  recovery_message: string;
+}
+
+export interface AlertRulesMap {
+  [key: string]: AlertRuleConfig;
+}
+
+export interface MonitoringStats {
+  host_samples: number;
+  server_samples: number;
+  event_count: number;
+  oldest_sample: string | null;
+  newest_sample: string | null;
+  db_bytes: number;
+  collector_alive: boolean;
+  last_collection: Record<string, unknown> | null;
+}
+
+export interface AlertSettingsData {
+  config: {
+    retention_days: number;
+    sample_interval_seconds: number;
+    discord_enabled: boolean;
+    discord_webhook_url_masked: string;
+    has_discord_webhook: boolean;
+    rules: AlertRulesMap;
+  };
+  stats: MonitoringStats;
+  active: ActiveAlert[];
+  recent_events: AlertEvent[];
+  ranges: string[];
+  notes: string[];
+}
+
+export interface HistoryData {
+  range: string;
+  from: string | null;
+  to: string | null;
+  bucket_seconds: number;
+  samples: number;
+  points: (HistoryPoint & { ts: number; max?: number; samples?: number })[];
+  oldest_sample?: string | null;
+  newest_sample?: string | null;
+  retention_days?: number;
+  sample_interval_seconds?: number;
+  source: string;
+}
+
 export interface OverviewData {
   server: ServerRow;
   permissions: Permissions;
@@ -78,6 +158,7 @@ export interface OverviewData {
   history: { range: string; points: HistoryPoint[] };
   recent_logs: string[];
   logs_allowed: boolean;
+  active_alerts?: ActiveAlert[];
 }
 
 export interface BridgeStatus {

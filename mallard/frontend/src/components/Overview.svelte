@@ -118,6 +118,13 @@
   const alerts = $derived.by(() => {
     const list: { tone: 'warn' | 'danger' | 'info'; title: string; detail: string }[] = [];
     if (!data) return list;
+    for (const alert of data.active_alerts ?? []) {
+      list.push({
+        tone: alert.severity === 'danger' ? 'danger' : 'warn',
+        title: `Alert · ${alert.label}`,
+        detail: `${alert.message}${alert.since ? ` · active since ${formatDateTime(alert.since)}` : ''}`
+      });
+    }
     if (stats?.crashed) {
       list.push({
         tone: 'danger',
@@ -276,7 +283,7 @@
     {:else if data}
       {#if alerts.length}
         <div class="alert-strip" aria-label="Active alerts">
-          {#each alerts as alert (alert.title)}
+          {#each alerts as alert, i (i)}
             <div class="alert-row" class:danger={alert.tone === 'danger'} class:info={alert.tone === 'info'} class:warn={alert.tone === 'warn'}>
               {#if alert.tone === 'info'}<Info size={14} />{:else}<AlertTriangle size={14} />{/if}
               <div>

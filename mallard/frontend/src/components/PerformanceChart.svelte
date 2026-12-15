@@ -44,16 +44,19 @@
     const surface = cssVar('--surface', '#111614');
     const text = cssVar('--text', '#e8efec');
 
-    const times = points.map((p) =>
-      p.t
-        ? new Date(p.t).toLocaleTimeString([], {
-            hour: '2-digit',
-            minute: '2-digit',
-            second: range === '15m' ? '2-digit' : undefined,
-            hour12: false
-          })
-        : ''
-    );
+    const times = points.map((p) => {
+      if (!p.t) return '';
+      const d = new Date(p.t);
+      if (range === '7d' || range === '30d') {
+        return d.toLocaleString([], { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+      }
+      return d.toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: range === '15m' ? '2-digit' : undefined,
+        hour12: false
+      });
+    });
     const cpu = points.map((p) => (p.running ? Number(p.cpu.toFixed(2)) : null));
     const mem = points.map((p) => (p.running ? Number(p.mem_percent.toFixed(2)) : null));
     const players = points.map((p) => (p.running ? p.online : null));

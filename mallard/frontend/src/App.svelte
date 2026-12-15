@@ -16,6 +16,7 @@
   import Access from './components/Access.svelte';
   import Audit from './components/Audit.svelte';
   import Security from './components/Security.svelte';
+  import Alerts from './components/Alerts.svelte';
   import Settings from './components/Settings.svelte';
   import CommandPalette from './components/CommandPalette.svelte';
   import ConfirmDialog from './components/ConfirmDialog.svelte';
@@ -133,7 +134,7 @@
   <Shell
     {me}
     {activeServer}
-    page={route.name === 'overview' || route.name === 'console' || route.name === 'players' || route.name === 'performance' || route.name === 'backups' || route.name === 'files' || route.name === 'host' || route.name === 'schedules' || route.name === 'config' || route.name === 'update' || route.name === 'webhooks' || route.name === 'settings' || route.name === 'access' || route.name === 'audit' || route.name === 'security' || route.name === 'notfound' ? route.name : 'home'}
+    page={route.name === 'overview' || route.name === 'console' || route.name === 'players' || route.name === 'performance' || route.name === 'backups' || route.name === 'files' || route.name === 'host' || route.name === 'schedules' || route.name === 'config' || route.name === 'update' || route.name === 'webhooks' || route.name === 'settings' || route.name === 'access' || route.name === 'audit' || route.name === 'security' || route.name === 'alerts' || route.name === 'notfound' ? route.name : 'home'}
     onLogout={handleLogout}
   >
     {#if route.name === 'overview' && activeServer}
@@ -171,6 +172,8 @@
       <Audit {me} />
     {:else if route.name === 'security'}
       <Security {me} />
+    {:else if route.name === 'alerts'}
+      <Alerts {me} />
     {:else if route.name === 'settings'}
       <Settings {me} {activeServer} onLogout={handleLogout} />
     {:else if ('serverId' in route && route.serverId) || route.name === 'notfound'}
