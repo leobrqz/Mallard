@@ -12,12 +12,13 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import shutil
 import sqlite3
 import threading
 import time
 from copy import deepcopy
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -314,9 +315,239 @@ def _connect(db_file: Path) -> sqlite3.Connection:
         );
         CREATE INDEX IF NOT EXISTS idx_server_samples_ts ON server_samples(server_id, ts);
         CREATE INDEX IF NOT EXISTS idx_alert_events_ts ON alert_events(ts);
+        CREATE TABLE IF NOT EXISTS player_sessions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            server_id TEXT NOT NULL,
+            player TEXT NOT NULL,
+            joined_ts INTEGER NOT NULL,
+            left_ts INTEGER,
+            source TEXT NOT NULL DEFAULT 'log',
+            UNIQUE(server_id, player, joined_ts)
+        );
+        CREATE INDEX IF NOT EXISTS idx_player_sessions_lookup ON player_sessions(server_id, player, joined_ts);
         """
     )
     return conn
+
+
+LOG_TIME_RE = re.compile(r"^\[(\d{2}):(\d{2}):(\d{2})\]")
+PLAYER_JOIN_RE = re.compile(r"\]:\s+([A-Za-z0-9_]{1,16}) joined the game\s*$")
+PLAYER_LEAVE_RE = re.compile(r"\]:\s+([A-Za-z0-9_]{1,16}) (?:left the game|lost connection:.*)$")
+
+
+def _parse_log_time(line: str, now: datetime) -> datetime | None:
+    match = LOG_TIME_RE.match(line)
+    if not match:
+        return None
+    hour, minute, second = (int(part) for part in match.groups())
+    try:
+        candidate = now.replace(hour=hour, minute=minute, second=second, microsecond=0)
+    except ValueError:
+        return None
+    if candidate > now + timedelta(minutes=5):
+        candidate -= timedelta(days=1)
+    return candidate
+
+
+def _sync_player_sessions_conn(
+    conn: sqlite3.Connection,
+    server_id: str,
+    log_path: str | None,
+    server_running: bool,
+    now: int,
+) -> int:
+    changed = 0
+    now_dt = datetime.fromtimestamp(now)
+    lines: list[str] = []
+    if log_path:
+        try:
+            with open(log_path, "r", encoding="utf-8", errors="replace") as handle:
+                lines = handle.readlines()[-2500:]
+        except OSError:
+            lines = []
+    for raw in lines:
+        line = raw.rstrip("\r\n")
+        join_match = PLAYER_JOIN_RE.search(line)
+        leave_match = PLAYER_LEAVE_RE.search(line) if not join_match else None
+        if not join_match and not leave_match:
+            continue
+        ts_dt = _parse_log_time(line, now_dt)
+        if ts_dt is None:
+            continue
+        event_ts = int(ts_dt.timestamp())
+        if join_match:
+            player = join_match.group(1)[:16]
+            cur = conn.execute(
+                "INSERT OR IGNORE INTO player_sessions(server_id, player, joined_ts, left_ts, source) "
+                "VALUES(?,?,?,NULL,'log')",
+                (server_id, player, event_ts),
+            )
+            changed += cur.rowcount or 0
+        elif leave_match:
+            player = leave_match.group(1)[:16]
+            row = conn.execute(
+                "SELECT id, joined_ts FROM player_sessions WHERE server_id=? AND player=? AND left_ts IS NULL ORDER BY joined_ts DESC LIMIT 1",
+                (server_id, player),
+            ).fetchone()
+            if row is not None:
+                joined_ts = int(row["joined_ts"])
+                leave_ts = event_ts
+                if leave_ts < joined_ts:
+                    # Handle a session crossing midnight (log timestamps carry
+                    # time-of-day only). Stale leave lines from an earlier
+                    # session must never close a later open session.
+                    if joined_ts - leave_ts > 12 * 3600:
+                        leave_ts += 86400
+                    else:
+                        continue
+                conn.execute(
+                    "UPDATE player_sessions SET left_ts=?, source='log' WHERE id=?",
+                    (leave_ts, row["id"]),
+                )
+                changed += 1
+    if not server_running:
+        cur = conn.execute(
+            "UPDATE player_sessions SET left_ts=?, source='inferred' WHERE server_id=? AND left_ts IS NULL AND joined_ts <= ?",
+            (now, server_id, now),
+        )
+        changed += cur.rowcount or 0
+    return changed
+
+
+def sync_player_sessions(
+    project_root: str | os.PathLike,
+    server_id: str,
+    log_path: str | None,
+    server_running: bool,
+    now: int | None = None,
+) -> int:
+    now = int(now if now is not None else time.time())
+    conn = _connect(db_path(project_root))
+    try:
+        with conn:
+            return _sync_player_sessions_conn(conn, server_id, log_path, server_running, now)
+    finally:
+        conn.close()
+
+
+def get_player_profiles(
+    project_root: str | os.PathLike,
+    server_id: str,
+    online_names: list[str],
+    cache_entries: dict,
+    now: int | None = None,
+) -> list[dict]:
+    now = int(now if now is not None else time.time())
+    now_dt = datetime.fromtimestamp(now)
+    online_set = {str(name) for name in online_names if name}
+    cache = cache_entries if isinstance(cache_entries, dict) else {}
+    sessions_by_player: dict[str, list[sqlite3.Row]] = {}
+    db_file = db_path(project_root)
+    if db_file.exists():
+        conn = _connect(db_file)
+        try:
+            rows = conn.execute(
+                "SELECT * FROM player_sessions WHERE server_id=? ORDER BY joined_ts ASC LIMIT 5000",
+                (server_id,),
+            ).fetchall()
+            for row in rows:
+                sessions_by_player.setdefault(str(row["player"]), []).append(row)
+        finally:
+            conn.close()
+    names = set(online_set) | {str(k) for k in cache.keys() if str(k)} | set(sessions_by_player.keys())
+    day_keys: list[str] = []
+    for offset in range(29, -1, -1):
+        day_keys.append(datetime.fromtimestamp(now - offset * 86400).strftime("%Y-%m-%d"))
+    day_index = {key: idx for idx, key in enumerate(day_keys)}
+    profiles: list[dict] = []
+    for name in names:
+        rows = sessions_by_player.get(name, [])
+        online = name in online_set
+        intervals: list[tuple[int, int, str]] = []
+        sessions_out: list[dict] = []
+        open_session = None
+        for row in reversed(rows):
+            joined = int(row["joined_ts"])
+            left = row["left_ts"]
+            source = str(row["source"] or "log")
+            if left is None:
+                if online:
+                    end = max(joined, now)
+                    active = True
+                    if open_session is None:
+                        open_session = (joined, source)
+                else:
+                    end = joined
+                    active = False
+                left_value = None
+            else:
+                end = max(joined, int(left))
+                active = False
+                left_value = int(left)
+            intervals.append((joined, end, source))
+            if len(sessions_out) < 20:
+                sessions_out.append(
+                    {
+                        "joined": _iso(joined),
+                        "joined_ts": joined,
+                        "left": _iso(left_value) if left_value is not None else None,
+                        "left_ts": left_value,
+                        "duration_seconds": int(end - joined),
+                        "active": active,
+                        "source": source,
+                    }
+                )
+        playtime = sum(max(0, end - start) for start, end, _ in intervals)
+        activity = [0] * len(day_keys)
+        for start, end, _source in intervals:
+            cursor = start
+            if end <= start:
+                continue
+            guard = 0
+            while cursor < end and guard < 40:
+                guard += 1
+                dt = datetime.fromtimestamp(cursor)
+                next_midnight = datetime(dt.year, dt.month, dt.day).timestamp() + 86400
+                seg_end = int(min(end, next_midnight))
+                if seg_end <= cursor:
+                    break
+                key = dt.strftime("%Y-%m-%d")
+                if key in day_index:
+                    activity[day_index[key]] += max(0, seg_end - cursor)
+                cursor = seg_end
+        last_ts = None
+        for row in reversed(rows):
+            candidate = row["left_ts"] if row["left_ts"] is not None else row["joined_ts"]
+            if candidate is not None:
+                last_ts = int(candidate)
+                break
+        if online:
+            last_ts = now
+        cache_entry = cache.get(name) if isinstance(cache.get(name), dict) else {}
+        last_seen = _iso(last_ts) if last_ts else (cache_entry.get("last_seen") or None)
+        first_joined = int(rows[0]["joined_ts"]) if rows else None
+        profiles.append(
+            {
+                "name": name,
+                "online": online,
+                "op": False,
+                "cache_status": str(cache_entry.get("status") or ""),
+                "cache_last_seen": str(cache_entry.get("last_seen") or ""),
+                "last_seen": last_seen,
+                "first_seen": _iso(first_joined),
+                "playtime_seconds": int(playtime),
+                "session_count": len(rows),
+                "current_session_start": _iso(open_session[0]) if open_session else None,
+                "current_session_seconds": max(0, now - open_session[0]) if open_session else None,
+                "sessions": sessions_out,
+                "activity": [
+                    {"date": day_keys[i], "seconds": int(activity[i])}
+                    for i in range(len(day_keys))
+                ],
+            }
+        )
+    profiles.sort(key=lambda item: (not item["online"], str(item["name"]).lower()))
+    return profiles
 
 
 def _iso(ts: int | float | None) -> str | None:
@@ -499,7 +730,17 @@ def _prune(conn: sqlite3.Connection, config: dict, now: int) -> dict:
         (cutoff, MAX_EVENTS),
     )
     events_deleted = cur.rowcount or 0
-    return {"host_deleted": host_deleted, "server_deleted": server_deleted, "events_deleted": events_deleted}
+    cur = conn.execute(
+        "DELETE FROM player_sessions WHERE left_ts IS NOT NULL AND left_ts < ?",
+        (cutoff,),
+    )
+    sessions_deleted = cur.rowcount or 0
+    return {
+        "host_deleted": host_deleted,
+        "server_deleted": server_deleted,
+        "events_deleted": events_deleted,
+        "player_sessions_deleted": sessions_deleted,
+    }
 
 
 class HistoryCollector:
@@ -619,6 +860,13 @@ class HistoryCollector:
                     mem_msg = f"{name}: process memory {mem_percent:.1f}% is at or above {high_mem:g}%"
                     _evaluate_rule(conn, config, "high_memory", server_id, mem_cond, mem_percent, mem_msg, now)
                     # slow_ticks waits honestly for TPS/MSPT telemetry; no fabricated samples.
+                    try:
+                        log_path = self.helper.resolve_log_path(
+                            Path(server["path"], server.get("log_path") or "logs/latest.log")
+                        )
+                        _sync_player_sessions_conn(conn, server_id, str(log_path), running, now)
+                    except Exception as exc:
+                        logger.debug("Mallard player log sync failed for %s: %s", server_id, exc)
                 prune = _prune(conn, config, now)
         finally:
             conn.close()

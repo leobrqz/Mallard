@@ -17,8 +17,8 @@
   } from '@lucide/svelte';
   import { api } from '../lib/api';
   import { toast, requestConfirm } from '../lib/ui.svelte';
-  import type { PlayersData, ServerRow } from '../lib/types';
-  import { formatDateTime, initials, relativeTime } from '../lib/format';
+  import type { PlayerProfile, PlayersData, ServerRow } from '../lib/types';
+  import { formatDateTime, formatTime, initials, relativeTime } from '../lib/format';
 
   let {
     server,
@@ -35,11 +35,57 @@
   let error = $state('');
   let busy = $state<string | null>(null);
   let pollTimer: number | null = null;
+  let selectedName = $state<string | null>(null);
+  let brokenAvatars = $state<Record<string, boolean>>({});
 
   const displayName = $derived(data?.server.name ?? server?.name ?? 'Server');
   const perms = $derived(data?.permissions ?? server?.permissions ?? null);
   const running = $derived(Boolean(data?.stats.running));
   const canModerate = $derived(Boolean(perms?.players && perms?.commands && running));
+  const profiles = $derived<PlayerProfile[]>(data?.profiles ?? []);
+  const selectedProfile = $derived.by(() => {
+    if (!profiles.length) return null;
+    return profiles.find((p) => p.name === selectedName) ?? profiles[0];
+  });
+  const totalRecordedSeconds = $derived(profiles.reduce((sum, p) => sum + Number(p.playtime_seconds || 0), 0));
+
+  function formatDuration(seconds: number | null | undefined): string {
+    if (seconds === null || seconds === undefined) return '—';
+    const s = Math.max(0, Math.round(Number(seconds)));
+    if (s < 60) return `${s}s`;
+    const m = Math.floor(s / 60);
+    if (m < 60) return `${m}m ${s % 60}s`;
+    const h = Math.floor(m / 60);
+    const remM = m % 60;
+    if (h < 24) return `${h}h ${remM}m`;
+    return `${Math.floor(h / 24)}d ${h % 24}h ${remM}m`;
+  }
+
+  function avatarBroken(name: string): boolean {
+    return Boolean(brokenAvatars[name]);
+  }
+
+  function markAvatarBroken(name: string) {
+    brokenAvatars = { ...brokenAvatars, [name]: true };
+  }
+
+  function activityLevel(seconds: number): string {
+    if (!seconds) return 'lvl0';
+    if (seconds < 600) return 'lvl1';
+    if (seconds < 1800) return 'lvl2';
+    if (seconds < 3600) return 'lvl3';
+    return 'lvl4';
+  }
+
+  function selectProfile(name: string) {
+    selectedName = name;
+  }
+
+  $effect(() => {
+    if (profiles.length && (!selectedName || !profiles.some((p) => p.name === selectedName))) {
+      selectedName = (profiles.find((p) => p.online) ?? profiles[0]).name;
+    }
+  });
 
   async function load(silent = false) {
     if (!silent) loading = true;
@@ -208,9 +254,9 @@
           <span class="sub">{perms?.players ? 'From banned-players.json' : 'Needs Players permission'}</span>
         </div>
         <div class="metric">
-          <span class="label"><Clock3 size={12} /> Session history</span>
-          <span class="value muted">Not collected</span>
-          <span class="sub">Playtime arrives with retention store</span>
+          <span class="label"><Clock3 size={12} /> Recorded playtime</span>
+          <span class="value tabular">{profiles.length ? formatDuration(totalRecordedSeconds) : 'None yet'}</span>
+          <span class="sub">{profiles.length} tracked profile{profiles.length === 1 ? '' : 's'} · from server log sessions</span>
         </div>
       </section>
 
@@ -238,17 +284,31 @@
           <ul class="player-list">
             {#each data.online as player (player.name)}
               {@const op = isOp(player.name)}
-              <li class="player-item">
-                <span class="player-avatar">{initials(player.name)}</span>
+              {@const prof = profiles.find((p) => p.name === player.name)}
+              <li class="player-item" class:selected={selectedProfile?.name === player.name}>
+                <span class="player-avatar">
+                  {#if !avatarBroken(player.name)}
+                    <img src={`https://mc-heads.net/avatar/${encodeURIComponent(player.name)}/64`} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={() => markAvatarBroken(player.name)} />
+                  {:else}{initials(player.name)}{/if}
+                </span>
                 <span class="player-main">
                   <span class="player-name">{player.name}</span>
                   <span class="player-meta">
                     <span class="online-pill"><span class="dot"></span> Online</span>
                     {#if op}<span class="op-pill"><Shield size={10} /> Operator</span>{/if}
                     {#if player.id}<span class="mono">{player.id}</span>{/if}
+                    <span class="session-meta">
+                      {#if prof?.current_session_start}
+                        Session {formatDuration(prof.current_session_seconds)} · started {formatTime(prof.current_session_start)}
+                      {:else}
+                        Session start not recorded
+                      {/if}
+                    </span>
+                    {#if prof}<span class="session-meta">· Recorded {formatDuration(prof.playtime_seconds)}</span>{/if}
                   </span>
                 </span>
                 <span class="player-actions">
+                  <button class="btn small" onclick={() => selectProfile(player.name)} title="Open player profile"><UserRound size={12} /> Profile</button>
                   {#if canModerate}
                     {#if op}
                       <button class="btn small" onclick={() => moderate('deop', player.name)} disabled={busy !== null} title="Remove operator"><ShieldOff size={12} /> Deop</button>
@@ -264,6 +324,117 @@
               </li>
             {/each}
           </ul>
+        {/if}
+      </section>
+
+      <section class="section">
+        <div class="section-head">
+          <div>
+            <h2><History size={15} /> Player profiles &amp; session history <span class="count-pill">{profiles.length}</span></h2>
+            <p class="sub">Sessions are recorded from real server log join/leave lines (retention {data.tracking?.retention_days ?? 30} days). Playtime and the 30-day activity calendar only include observed sessions since tracking began; nothing before that is invented. Ping is not reported by Crafty's server ping sample.</p>
+          </div>
+        </div>
+        {#if profiles.length === 0}
+          <div class="empty">
+            <UserRound size={18} />
+            <div><strong>No player profiles tracked yet</strong><p>Join the server with a real player once so Paper writes a join line; Mallard then records that session, playtime and activity. Offline names from Crafty's players cache appear here after they have been seen.</p></div>
+          </div>
+        {:else}
+          <div class="profiles-layout">
+            <div class="profile-list" role="list" aria-label="Tracked players">
+              {#each profiles as prof (prof.name)}
+                <button class="profile-row" class:active={selectedProfile?.name === prof.name} onclick={() => selectProfile(prof.name)} role="listitem">
+                  <span class="player-avatar">
+                    {#if !avatarBroken(prof.name)}
+                      <img src={`https://mc-heads.net/avatar/${encodeURIComponent(prof.name)}/64`} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={() => markAvatarBroken(prof.name)} />
+                    {:else}{initials(prof.name)}{/if}
+                  </span>
+                  <span class="profile-row-main">
+                    <strong>{prof.name}</strong>
+                    <small>
+                      {#if prof.online}<span class="online-pill"><span class="dot"></span> Online</span>{:else}Offline{/if}
+                      {#if prof.op} · Operator{/if}
+                      {#if prof.banned} · Banned{/if}
+                      · {formatDuration(prof.playtime_seconds)} recorded
+                    </small>
+                  </span>
+                </button>
+              {/each}
+            </div>
+            {#if selectedProfile}
+              <div class="profile-detail">
+                <div class="profile-head">
+                  <span class="player-avatar big">
+                    {#if !avatarBroken(selectedProfile.name)}
+                      <img src={`https://mc-heads.net/avatar/${encodeURIComponent(selectedProfile.name)}/96`} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={() => markAvatarBroken(selectedProfile.name)} />
+                    {:else}{initials(selectedProfile.name)}{/if}
+                  </span>
+                  <div>
+                    <div class="profile-name-line">
+                      <strong>{selectedProfile.name}</strong>
+                      {#if selectedProfile.online}<span class="online-pill"><span class="dot"></span> Online</span>{:else}<span class="pill">Offline</span>{/if}
+                      {#if selectedProfile.op}<span class="op-pill"><Shield size={10} /> Operator</span>{/if}
+                      {#if selectedProfile.banned}<span class="pill pill-danger"><Ban size={10} /> Banned</span>{/if}
+                    </div>
+                    <small>{selectedProfile.online ? 'Currently connected' : selectedProfile.last_seen ? `Last seen ${relativeTime(selectedProfile.last_seen)}` : 'No session recorded yet'}</small>
+                  </div>
+                </div>
+                <dl class="profile-facts">
+                  <div><dt>Recorded playtime</dt><dd class="tabular">{formatDuration(selectedProfile.playtime_seconds)}</dd></div>
+                  <div>
+                    <dt>Current session</dt>
+                    <dd>
+                      {#if selectedProfile.online && selectedProfile.current_session_start}
+                        {formatDuration(selectedProfile.current_session_seconds)} · joined {formatDateTime(selectedProfile.current_session_start)}
+                      {:else if selectedProfile.online}
+                        Start not recorded (joined before logs were captured)
+                      {:else}
+                        Not connected
+                      {/if}
+                    </dd>
+                  </div>
+                  <div><dt>Last seen</dt><dd>{selectedProfile.last_seen ? formatDateTime(selectedProfile.last_seen) : selectedProfile.cache_last_seen || 'Not recorded'}</dd></div>
+                  <div><dt>First session tracked</dt><dd>{selectedProfile.first_seen ? formatDateTime(selectedProfile.first_seen) : 'None yet'}</dd></div>
+                  <div><dt>Sessions recorded</dt><dd class="tabular">{selectedProfile.session_count}</dd></div>
+                  <div><dt>Ping</dt><dd class="muted-dd">Not reported by Crafty's ping sample</dd></div>
+                </dl>
+                <div class="activity-block">
+                  <div class="activity-head">
+                    <strong>30-day activity</strong>
+                    <span class="activity-legend"><span class="heat lvl0"></span><span class="heat lvl1"></span><span class="heat lvl2"></span><span class="heat lvl3"></span><span class="heat lvl4"></span> playtime per day</span>
+                  </div>
+                  <div class="heatmap" role="img" aria-label={`30-day playtime activity for ${selectedProfile.name}`}>
+                    {#each selectedProfile.activity as day (day.date)}
+                      <span class={`heat ${activityLevel(day.seconds)}`} title={`${day.date}: ${formatDuration(day.seconds)}`} aria-label={`${day.date}: ${formatDuration(day.seconds)}`}></span>
+                    {/each}
+                  </div>
+                  <small class="activity-range">{selectedProfile.activity[0]?.date} → {selectedProfile.activity[selectedProfile.activity.length - 1]?.date}</small>
+                </div>
+                <div class="session-block">
+                  <strong>Recent sessions</strong>
+                  {#if selectedProfile.sessions.length === 0}
+                    <p class="profile-empty">No sessions recorded yet. Join the server as this player to record the first real session from Paper's log.</p>
+                  {:else}
+                    <div class="session-list scroll-thin">
+                      {#each selectedProfile.sessions as session (session.joined_ts)}
+                        <div class="session-row">
+                          <span class="session-dot" class:live={session.active}></span>
+                          <span class="session-times">
+                            <strong>{session.joined ? formatDateTime(session.joined) : 'Unknown join'}</strong>
+                            <small>
+                              {#if session.active}Active now{:else if session.left}Left {formatDateTime(session.left)}{:else}End time unknown{/if}
+                              {#if session.source === 'inferred'} · end inferred when server stopped{/if}
+                            </small>
+                          </span>
+                          <span class="session-duration tabular">{formatDuration(session.duration_seconds)}</span>
+                        </div>
+                      {/each}
+                    </div>
+                  {/if}
+                </div>
+              </div>
+            {/if}
+          </div>
         {/if}
       </section>
 
@@ -310,7 +481,7 @@
         {/if}
       </section>
 
-      <p class="footer-note">Moderation commands are sent through Crafty's authorized console path and recorded in the Crafty audit log. Session history, playtime, skins and individual player profiles are scheduled for the next stage.</p>
+      <p class="footer-note">Moderation commands are sent through Crafty's authorized console path and recorded in the Crafty audit log. Sessions, playtime and the activity calendar come from real Paper log join/leave lines retained in Mallard's bounded metrics store; ping is not available from Crafty's ping sample. Skins are loaded by the browser from the external mc-heads.net avatar service (no panel credentials are sent) with initials shown offline or if blocked.</p>
     {/if}
   </div>
 </div>
@@ -339,8 +510,57 @@
   .player-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); overflow: hidden; }
   .player-item { display: flex; align-items: center; gap: 11px; padding: 9px 12px; border-bottom: 1px solid var(--border); }
   .player-item:last-child { border-bottom: none; }
-  .player-avatar { width: 30px; height: 30px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 7px; background: var(--surface-active); border: 1px solid var(--border-strong); color: var(--text-soft); font-size: 11px; font-weight: 650; }
+  .player-avatar { width: 30px; height: 30px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 7px; background: var(--surface-active); border: 1px solid var(--border-strong); color: var(--text-soft); font-size: 11px; font-weight: 650; overflow: hidden; }
+  .player-avatar img { width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; display: block; }
   .player-avatar.tiny { width: 22px; height: 22px; font-size: 9px; border-radius: 5px; }
+  .player-avatar.big { width: 48px; height: 48px; border-radius: 10px; font-size: 15px; }
+  .player-item.selected { background: var(--surface-hover); }
+  .session-meta { color: var(--muted); }
+  .count-pill { padding: 1px 6px; border-radius: 999px; background: var(--surface-active); color: var(--muted); font-size: 10.5px; font-weight: 600; }
+  .pill-danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 35%, transparent); background: var(--danger-soft); }
+  .profiles-layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 14px; align-items: start; }
+  .profile-list { display: grid; gap: 5px; max-height: 520px; overflow-y: auto; }
+  .profile-row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); text-align: left; color: var(--text-soft); }
+  .profile-row:hover { background: var(--surface-hover); }
+  .profile-row.active { border-color: var(--accent-border); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-border); }
+  .profile-row-main { display: grid; gap: 1px; min-width: 0; }
+  .profile-row-main strong { font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .profile-row-main small { color: var(--muted); font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .profile-detail { border: 1px solid var(--border); border-radius: 9px; background: var(--surface); padding: 12px 13px; display: grid; gap: 11px; min-width: 0; }
+  .profile-head { display: flex; align-items: center; gap: 10px; }
+  .profile-head > div { display: grid; gap: 3px; min-width: 0; }
+  .profile-name-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+  .profile-name-line strong { font-size: 14px; font-weight: 630; }
+  .profile-head small { color: var(--muted); font-size: 11px; }
+  .profile-facts { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 14px; padding-top: 9px; border-top: 1px solid var(--border); }
+  .profile-facts div { display: grid; gap: 2px; min-width: 0; }
+  .profile-facts dt { color: var(--faint); font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; }
+  .profile-facts dd { margin: 0; color: var(--text-soft); font-size: 11.5px; line-height: 1.4; overflow-wrap: anywhere; }
+  .muted-dd { color: var(--muted) !important; }
+  .activity-block { display: grid; gap: 5px; padding-top: 9px; border-top: 1px solid var(--border); }
+  .activity-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .activity-head strong, .session-block > strong { font-size: 11.5px; font-weight: 600; color: var(--text-soft); }
+  .activity-legend { display: inline-flex; align-items: center; gap: 3px; color: var(--faint); font-size: 9.5px; }
+  .heat { display: inline-block; width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--border); }
+  .activity-legend .heat { width: 10px; height: 10px; }
+  .heat.lvl0 { background: var(--bg-elevated); }
+  .heat.lvl1 { background: color-mix(in srgb, var(--accent) 28%, var(--bg-elevated)); }
+  .heat.lvl2 { background: color-mix(in srgb, var(--accent) 48%, var(--bg-elevated)); }
+  .heat.lvl3 { background: color-mix(in srgb, var(--accent) 70%, var(--bg-elevated)); }
+  .heat.lvl4 { background: var(--accent); }
+  .heatmap { display: grid; grid-template-columns: repeat(30, minmax(0, 1fr)); gap: 3px; max-width: 100%; }
+  .heatmap .heat { width: 100%; aspect-ratio: 1; height: auto; min-width: 4px; }
+  .activity-range { color: var(--faint); font-size: 9.5px; letter-spacing: 0.02em; }
+  .session-block { display: grid; gap: 5px; padding-top: 9px; border-top: 1px solid var(--border); }
+  .session-list { display: grid; gap: 4px; max-height: 190px; overflow-y: auto; }
+  .session-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-elevated); }
+  .session-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--faint); }
+  .session-dot.live { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .session-times { flex: 1; min-width: 0; display: grid; gap: 1px; }
+  .session-times strong { font-size: 11px; font-weight: 580; color: var(--text-soft); overflow-wrap: anywhere; }
+  .session-times small { color: var(--faint); font-size: 10px; }
+  .session-duration { color: var(--text-soft); font-size: 11px; white-space: nowrap; }
+  .profile-empty { margin: 2px 0 0; color: var(--faint); font-size: 11px; line-height: 1.45; }
   .player-main { min-width: 0; flex: 1; display: grid; gap: 2px; }
   .player-name { font-size: 13px; font-weight: 600; }
   .player-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; color: var(--faint); font-size: 10.5px; }
@@ -377,6 +597,9 @@
     .metric:nth-child(n + 3) { border-bottom: none; }
     .player-item { flex-wrap: wrap; }
     .player-actions { width: 100%; padding-left: 41px; flex-wrap: wrap; }
+    .profiles-layout { grid-template-columns: 1fr; }
+    .profile-list { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); max-height: 180px; }
+    .profile-facts { grid-template-columns: 1fr; }
   }
   @media (max-width: 680px) {
     .page { padding: 16px 14px 32px; }

@@ -243,6 +243,38 @@ export interface BannedPlayer {
   expires: string | null;
 }
 
+export interface PlayerSession {
+  joined: string | null;
+  joined_ts: number;
+  left: string | null;
+  left_ts: number | null;
+  duration_seconds: number;
+  active: boolean;
+  source: string;
+}
+
+export interface PlayerActivityDay {
+  date: string;
+  seconds: number;
+}
+
+export interface PlayerProfile {
+  name: string;
+  online: boolean;
+  op: boolean;
+  banned: boolean;
+  cache_status: string;
+  cache_last_seen: string;
+  last_seen: string | null;
+  first_seen: string | null;
+  playtime_seconds: number;
+  session_count: number;
+  current_session_start: string | null;
+  current_session_seconds: number | null;
+  sessions: PlayerSession[];
+  activity: PlayerActivityDay[];
+}
+
 export interface PlayersData {
   server: ServerRow;
   permissions: Permissions;
@@ -250,6 +282,8 @@ export interface PlayersData {
   online: PlayerRef[];
   banned: BannedPlayer[];
   ops: string[];
+  profiles?: PlayerProfile[];
+  tracking?: { retention_days: number; oldest_session: string | null };
 }
 
 export interface FileEntry {

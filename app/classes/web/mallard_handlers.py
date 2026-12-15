@@ -36,9 +36,11 @@ from app.classes.mallard.monitoring import (
     get_collector,
     get_history,
     get_monitoring_stats,
+    get_player_profiles,
     load_config as load_monitoring_config,
     mask_webhook_url,
     save_config as save_monitoring_config,
+    sync_player_sessions,
     validate_config_update,
 )
 from app.classes.mallard.plugins import (
@@ -1360,6 +1362,66 @@ class MallardPlayersHandler(MallardApiHandler):
                                 ops.append(str(entry["name"])[:32])
             except Exception as exc:
                 logger.debug("Mallard ops.json read failed: %s", exc)
+        # Record player sessions from the real server log and compute profiles
+        # (skin metadata is rendered client-side; playtime/activity come only
+        # from observed join/leave log lines and retained sessions).
+        project_root = self.controller.project_root
+        running_now = bool(stats["running"])
+        cache_entries: dict = {}
+        cache_path = (
+            Path(project_root)
+            / "app"
+            / "config"
+            / "db"
+            / "servers"
+            / server_id
+            / "players_cache.json"
+        )
+        try:
+            with open(cache_path, "r", encoding="utf-8") as handle:
+                raw_cache = json.load(handle)
+            if isinstance(raw_cache, dict):
+                cache_entries = raw_cache
+        except Exception:
+            cache_entries = {}
+        for entry in banned:
+            cache_entries.setdefault(entry["name"], {})
+        log_path = None
+        try:
+            log_path = str(
+                self.helper.resolve_log_path(
+                    Path(server["path"], server.get("log_path") or "logs/latest.log")
+                )
+            )
+        except Exception:
+            log_path = None
+        try:
+            sync_player_sessions(project_root, server_id, log_path, running_now)
+        except Exception as exc:
+            logger.debug("Mallard player session sync failed: %s", exc)
+        online_names = [
+            str(p.get("name") or "") for p in stats.get("players", []) if p.get("name")
+        ]
+        try:
+            profiles = get_player_profiles(
+                project_root, server_id, online_names, cache_entries
+            )
+        except Exception as exc:
+            logger.debug("Mallard player profiles failed: %s", exc)
+            profiles = []
+        ops_lower = {o.lower() for o in ops}
+        banned_lower = {b["name"].lower() for b in banned}
+        for profile in profiles:
+            name_lower = str(profile.get("name") or "").lower()
+            profile["op"] = name_lower in ops_lower
+            profile["banned"] = name_lower in banned_lower
+        monitor_config = load_monitoring_config(project_root)
+        oldest_session = None
+        for profile in profiles:
+            for session in profile.get("sessions", []):
+                joined = session.get("joined")
+                if joined and (oldest_session is None or joined < oldest_session):
+                    oldest_session = joined
         self.finish_json(
             200,
             {
@@ -1371,6 +1433,11 @@ class MallardPlayersHandler(MallardApiHandler):
                     "online": stats["players"],
                     "banned": banned,
                     "ops": ops,
+                    "profiles": profiles,
+                    "tracking": {
+                        "retention_days": int(monitor_config["retention_days"]),
+                        "oldest_session": oldest_session,
+                    },
                 },
             },
         )
