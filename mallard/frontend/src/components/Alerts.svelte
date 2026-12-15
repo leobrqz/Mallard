@@ -349,7 +349,7 @@
                   <input type="text" maxlength="256" bind:value={rule.recovery_message} disabled={busy !== null || !rule.enabled} />
                 </label>
                 <div class="rule-foot">
-                  {#if item.id === 'slow_ticks'}<span class="hint"><Info size={12} /> Waits for TPS/MSPT telemetry (not collected yet) — never fabricates values.</span>{:else}<span></span>{/if}
+                  {#if item.id === 'slow_ticks'}<span class="hint"><Info size={12} /> Waits for TPS/MSPT telemetry when the bridge is unavailable; applies the threshold once live Paper telemetry reports MSPT — never fabricates values.</span>{:else}<span></span>{/if}
                   <button type="button" class="btn small" onclick={() => saveRuleField(item.id)} disabled={busy !== null}>{#if busy === `rule:${item.id}`}<LoaderCircle size={12} class="spin" /> Saving…{:else}<Save size={12} /> Save rule{/if}</button>
                 </div>
               </article>

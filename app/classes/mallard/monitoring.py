@@ -94,7 +94,7 @@ DEFAULT_RULES = {
     },
     "slow_ticks": {
         "label": "Slow ticks (MSPT)",
-        "description": "Server tick duration is above the threshold. Requires TPS/MSPT telemetry, which is not collected yet, so this rule waits honestly without fabricating data.",
+        "description": "Server average tick duration is at or above the threshold. Uses live Mallard Bridge Paper telemetry when available; waits honestly without fabricating values when telemetry is unavailable.",
         "enabled": False,
         "threshold": 50.0,
         "unit": "mspt",
@@ -132,7 +132,18 @@ def _merge_defaults(raw: object) -> dict:
         for rule_id, default_rule in DEFAULT_RULES.items():
             stored = raw["rules"].get(rule_id)
             if isinstance(stored, dict):
-                merged["rules"][rule_id] = {**default_rule, **stored}
+                configurable = {
+                    key: stored[key]
+                    for key in (
+                        "enabled",
+                        "threshold",
+                        "duration_seconds",
+                        "cooldown_seconds",
+                        "recovery_message",
+                    )
+                    if key in stored
+                }
+                merged["rules"][rule_id] = {**default_rule, **configurable}
     return merged
 
 
@@ -327,7 +338,32 @@ def _connect(db_file: Path) -> sqlite3.Connection:
         CREATE INDEX IF NOT EXISTS idx_player_sessions_lookup ON player_sessions(server_id, player, joined_ts);
         """
     )
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(server_samples)")}
+    if "tps" not in columns:
+        conn.execute("ALTER TABLE server_samples ADD COLUMN tps REAL")
+    if "mspt" not in columns:
+        conn.execute("ALTER TABLE server_samples ADD COLUMN mspt REAL")
     return conn
+
+
+def _fetch_bridge_telemetry_sync(server_id: str) -> dict | None:
+    base_url = str(os.environ.get("MALLARD_BRIDGE_URL") or "").strip().rstrip("/")
+    token = str(os.environ.get("MALLARD_BRIDGE_TOKEN") or "").strip()
+    if not base_url or not token or not base_url.startswith(("http://127.0.0.1", "http://localhost", "https://127.0.0.1", "https://localhost")):
+        return None
+    try:
+        response = requests.get(
+            f"{base_url}/telemetry",
+            params={"server_id": server_id},
+            headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+            timeout=1.2,
+        )
+        if response.status_code != 200:
+            return None
+        data = response.json()
+        return data if isinstance(data, dict) and data.get("available") else None
+    except Exception:
+        return None
 
 
 LOG_TIME_RE = re.compile(r"^\[(\d{2}):(\d{2}):(\d{2})\]")
@@ -842,10 +878,20 @@ class HistoryCollector:
                             max_players = 0
                     except Exception as exc:
                         logger.debug("Mallard collector stats failed for %s: %s", server_id, exc)
+                    telemetry = _fetch_bridge_telemetry_sync(server_id)
+                    tps_value = None
+                    mspt_value = None
+                    if isinstance(telemetry, dict):
+                        tps_list = telemetry.get("tps") if isinstance(telemetry.get("tps"), list) else []
+                        if tps_list and isinstance(tps_list[0], (int, float)) and not isinstance(tps_list[0], bool):
+                            tps_value = round(max(0.0, min(20.0, float(tps_list[0]))), 3)
+                        raw_mspt = telemetry.get("mspt")
+                        if isinstance(raw_mspt, (int, float)) and not isinstance(raw_mspt, bool):
+                            mspt_value = round(max(0.0, min(600000.0, float(raw_mspt))), 2)
                     conn.execute(
-                        "INSERT OR REPLACE INTO server_samples(ts, server_id, running, crashed, online, max_players, cpu, mem_bytes, mem_percent) "
-                        "VALUES(?,?,?,?,?,?,?,?,?)",
-                        (now, server_id, int(running), int(crashed), online, max_players, cpu, mem_bytes, mem_percent),
+                        "INSERT OR REPLACE INTO server_samples(ts, server_id, running, crashed, online, max_players, cpu, mem_bytes, mem_percent, tps, mspt) "
+                        "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                        (now, server_id, int(running), int(crashed), online, max_players, cpu, mem_bytes, mem_percent, tps_value, mspt_value),
                     )
                     samples_written += 1
                     unavailable = (not running) or crashed
@@ -859,7 +905,13 @@ class HistoryCollector:
                     mem_cond = bool(running and mem_percent is not None and mem_percent >= high_mem)
                     mem_msg = f"{name}: process memory {mem_percent:.1f}% is at or above {high_mem:g}%"
                     _evaluate_rule(conn, config, "high_memory", server_id, mem_cond, mem_percent, mem_msg, now)
-                    # slow_ticks waits honestly for TPS/MSPT telemetry; no fabricated samples.
+                    if mspt_value is not None:
+                        slow_threshold = float(config["rules"]["slow_ticks"].get("threshold") or 50)
+                        slow_cond = bool(running and mspt_value >= slow_threshold)
+                        slow_msg = f"{name}: average tick {mspt_value:.2f} mspt is at or above {slow_threshold:g} mspt"
+                        _evaluate_rule(conn, config, "slow_ticks", server_id, slow_cond, mspt_value, slow_msg, now)
+                    elif not config["rules"]["slow_ticks"].get("enabled"):
+                        _evaluate_rule(conn, config, "slow_ticks", server_id, False, None, "", now)
                     try:
                         log_path = self.helper.resolve_log_path(
                             Path(server["path"], server.get("log_path") or "logs/latest.log")
@@ -945,6 +997,8 @@ def get_history(
                    AVG(cpu) AS cpu,
                    AVG(mem_bytes) AS mem_bytes,
                    AVG(mem_percent) AS mem_percent,
+                   AVG(tps) AS tps,
+                   AVG(mspt) AS mspt,
                    AVG(online) AS online,
                    MAX(max_players) AS max_players,
                    AVG(running) AS running_ratio
@@ -979,6 +1033,8 @@ def get_history(
                 "cpu": round(float(cpu or 0), 2),
                 "mem_mb": round(float(mem_bytes or 0) / (1024 * 1024), 1),
                 "mem_percent": round(float(mem_percent or 0), 2),
+                "tps": round(float(row["tps"]), 3) if row["tps"] is not None else None,
+                "mspt": round(float(row["mspt"]), 2) if row["mspt"] is not None else None,
                 "running": running,
                 "samples": int(row["n"]),
             }

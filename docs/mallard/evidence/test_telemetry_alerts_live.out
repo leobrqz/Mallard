@@ -1,0 +1,17 @@
+PASS slow_ticks rule enabled for telemetry test :: (200, '{"status":"ok","data":{"config":{"retention_days":30,"sample_interval_seconds":30,"discord_enabled":false,"discord_webho')
+PASS collector stores real bridge TPS/MSPT and fires slow_ticks alert :: [{'key': '6063880d-1ff5-4616-95ac-601fd7c190da:slow_ticks', 'rule_id': 'slow_ticks', 'label': 'Slow ticks (MSPT)', 'server_id': '6063880d-1ff5-4616-95ac-601fd7c190da', 'since': '2026-12-15T16:35:06', 'last_notified': '2026-12-15T16:35:06', 'value': 2.13, 'message': 'Survival: average tick 2.13 mspt is at or above 1 mspt', 'severity': 'warning'}]
+PASS active slow_ticks alert reports real mspt value and message :: [{'key': '6063880d-1ff5-4616-95ac-601fd7c190da:slow_ticks', 'rule_id': 'slow_ticks', 'label': 'Slow ticks (MSPT)', 'server_id': '6063880d-1ff5-4616-95ac-601fd7c190da', 'since': '2026-12-15T16:35:06', 'last_notified': '2026-12-15T16:35:06', 'value': 2.13, 'message': 'Survival: average tick 2.13 mspt is at or above 1 mspt', 'severity': 'warning'}]
+PASS retained history includes real TPS/MSPT samples from bridge telemetry :: {'t': '2026-12-15T16:35:00', 'ts': 1797363300, 'online': 0, 'max': 0, 'cpu': 18.22, 'mem_mb': 303.3, 'mem_percent': 1.0, 'tps': 20.0, 'mspt': 2.13, 'running': True, 'samples': 1}
+PASS slow_ticks resolves when threshold is above real mspt :: [{'id': 18, 'time': '2026-12-15T16:35:06', 'server_id': '6063880d-1ff5-4616-95ac-601fd7c190da', 'rule_id': 'slow_ticks', 'kind': 'resolved', 'severity': 'info', 'message': '6063880d-1ff5-4616-95ac-601fd7c190da: Slow ticks (MSPT) resolved — Ticks recovered in test', 'value': 2.21, 'discord_status': 'disabled'}, {'id': 17, 'time': '2026-12-15T16:35:06', 'server_id': '6063880d-1ff5-4616-95ac-601fd7c190da', 'rule_id': 'slow_ticks', 'kind': 'firing', 'severity': 'warning', 'message': 'Survival: average tick 1.97 mspt is at or above 1 mspt', 'value': 1.97, 'discord_status': 'disabled'}]
+PASS Alerts UI explains slow_ticks uses live telemetry and shows resolved event :: Retention & alerts
+Superuser
+79 host · 79 server samples
+
+Bounded local metric retention in a separate SQLite store, configurable alert rules with minimum durations/cooldowns/recovery messages, and optional Discord notif
+PASS Performance retained history renders buckets with new telemetry samples :: Retained history · Mallard store
+
+Separate bounded SQLite metrics store with 15m, 1h, 6h, 24h, 7d and 30d ranges. Older ranges average into buckets; missing sam
+PASS no page errors in telemetry alerts test
+PASS alert configuration reset to defaults
+
+TOTAL 9 PASS 9 FAIL 0
