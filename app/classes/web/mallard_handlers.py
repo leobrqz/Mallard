@@ -2969,6 +2969,88 @@ class MallardUpdateApplyHandler(MallardApiHandler):
         )
 
 
+class MallardSecurityHandler(MallardApiHandler):
+    """Self-service security overview for the signed-in account: API key
+    metadata (never token values), TOTP methods, recovery-code count and
+    passkey metadata. Secret generation/verification stays on Crafty's
+    validated per-user endpoints and is never logged here."""
+
+    def get(self):
+        auth_data = self.authenticate_user()
+        if not auth_data:
+            return
+        user = auth_data[4]
+        uid = str(user["user_id"])
+        keys = []
+        try:
+            for key in self.controller.users.get_user_api_keys(uid):
+                keys.append(
+                    {
+                        "id": int(key.token_id),
+                        "name": str(key.name or ""),
+                        "created": _iso(getattr(key, "created", None)),
+                        "full_access": bool(key.full_access),
+                        "server_permissions": str(key.server_permissions or "00000000"),
+                        "crafty_permissions": str(key.crafty_permissions or "000"),
+                    }
+                )
+        except Exception as exc:
+            logger.debug("Mallard API key listing failed: %s", exc)
+        keys.sort(key=lambda k: k["id"])
+        totp_methods = []
+        passkeys = []
+        recovery_count = 0
+        try:
+            user_obj = self.controller.users.get_user_object(uid)
+            for method in list(user_obj.totp_user):
+                totp_methods.append({"id": str(method.id), "name": str(method.name or "Authenticator")})
+            try:
+                recovery_count = len(list(user_obj.recovery_user))
+            except Exception:
+                recovery_count = 0
+            for pk in list(user_obj.passkey_user):
+                passkeys.append(
+                    {
+                        "id": str(pk.id),
+                        "name": str(pk.name or "Passkey"),
+                        "device_type": str(pk.device_type or ""),
+                        "backed_up": bool(pk.backed_up),
+                        "created_at": _iso(getattr(pk, "created_at", None)),
+                        "last_used_at": _iso(getattr(pk, "last_used_at", None)),
+                    }
+                )
+        except Exception as exc:
+            logger.debug("Mallard security account read failed: %s", exc)
+        allowed_crafty = []
+        for perm in auth_data[1] or []:
+            name = getattr(perm, "name", None)
+            if name:
+                allowed_crafty.append(str(name))
+        try:
+            passkeys_enabled = bool(self.controller.passkey.is_enabled())
+        except Exception:
+            passkeys_enabled = False
+        self.finish_json(
+            200,
+            {
+                "status": "ok",
+                "data": {
+                    "user": {
+                        "id": uid,
+                        "username": str(user["username"]),
+                        "superuser": bool(auth_data[3]),
+                    },
+                    "api_keys": keys,
+                    "totp": totp_methods,
+                    "recovery_code_count": recovery_count,
+                    "passkeys": passkeys,
+                    "passkeys_enabled": passkeys_enabled,
+                    "allowed_crafty_permissions": sorted(set(allowed_crafty)),
+                },
+            },
+        )
+
+
 class MallardNotFoundHandler(MallardApiHandler):
     def get(self):
         self.finish_json(
@@ -3086,6 +3168,7 @@ def mallard_handlers(handler_args):
         (r"/ws/mallard/?", MallardLogSocketHandler, handler_args),
         (r"/api/v3/mallard/me/?", MallardMeHandler, handler_args),
         (r"/api/v3/mallard/access/?", MallardAccessHandler, handler_args),
+        (r"/api/v3/mallard/security/?", MallardSecurityHandler, handler_args),
         (r"/api/v3/mallard/logout/?", MallardLogoutHandler, handler_args),
         (
             r"/api/v3/mallard/servers/([a-z0-9-]+)/overview/?",

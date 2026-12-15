@@ -1,0 +1,45 @@
+PASS viewer role exists for security test user :: 1
+PASS temporary user created :: (201, '{"status":"ok","data":{"user_id":"6"}}')
+PASS unauth security endpoint rejected 403 :: 403
+PASS Security page opens for signed-in non-superuser :: Security
+mallard_sec
+0 API keys · 0 MFA methods · 0 passkeys
+
+Self-service API keys, authenticator-app MFA with recovery codes and passkeys for your own account · secrets stay in C
+PASS Security API hides secrets and reports real account state :: {'user': {'id': '6', 'username': 'mallard_sec', 'superuser': False}, 'api_keys': [], 'totp': [], 'recovery_code_count': 0, 'passkeys': [], 'passkeys_enabled': False, 'allowed_crafty_permissions': []}
+PASS Passkeys disabled state is honest and links preserved config
+PASS Create key modal shows superuser full-access option hidden for non-superuser
+PASS Non-superuser Crafty admin permission bits disabled
+PASS Created API key token is shown once and looks like a JWT :: 139
+PASS Key list shows created key and page no longer contains token :: Security
+mallard_sec
+1 API key · 0 MFA methods · 0 passkeys
+
+Self-service API keys, authenticator-app MFA with recovery codes and passkeys for your own account · secrets stay in Cr
+PASS Saved token authenticates external client as this user
+PASS API key remains limited by account role (no Commands permission) :: (403, '{"status":"error","error":"NOT_AUTHORIZED","error_data":"Permission Error: Missing permissions for t')
+PASS API key session cannot mint another key :: (403, '{"status":"error","error":"NOT_AUTHORIZED","error_data":"Permission Error: API keys cannot manage AP')
+PASS Token reissue asks confirmation and names key
+PASS Reissued token shown in secret dialog
+PASS Delete key confirmation warns tokens stop immediately
+PASS Key deleted from UI and backend
+PASS Deleted key token no longer authenticates :: (403, '{"status":"error","error":"ACCESS_DENIED","error_data":"An error occured while authenticating the us')
+PASS TOTP setup shows secret and otpauth URI :: (32, 'otpauth://totp/Mallard%3Amallard_sec?secret=ZSH6GIN77CS7NCGR')
+PASS Wrong TOTP code rejected with inline error
+PASS MFA verified and six recovery codes issued once :: (6, ['Z5H2-UETZ-TG3M-NP7H'])
+PASS Page lists active TOTP method and no secret/recovery values remain :: {'method': True, 'count': True, 'secret_txt': False, 'secret_html': False, 'code_html': False}
+PASS Backend security state shows TOTP method and recovery count :: [{'id': '0668c9b8-303e-46b6-b4f6-32c26209f5e2', 'name': 'Test Phone'}]
+PASS Password-only login now reveals MFA field with error (no session)
+PASS TOTP code completes Mallard sign-in
+PASS Recovery code renewal requires confirmation
+PASS Renewal issues six fresh recovery codes :: (6, 'R6AL-2PVI-EHBE-TVZG')
+PASS Renewed recovery code count persisted :: 6
+PASS Backup recovery code completes Mallard sign-in
+PASS Used backup code is burned (count 5) :: 5
+PASS TOTP method removed from UI and backend
+PASS Password-only login succeeds after MFA removal
+PASS mobile Security page no horizontal overflow :: {'sw': 390, 'iw': 390}
+PASS no page errors in security test :: ([], [])
+PASS temporary security user cleaned up
+
+TOTAL 35 PASS 35 FAIL 0

@@ -79,9 +79,10 @@ export async function apiV2<T>(path: string, init: RequestInit = {}): Promise<T>
   return json?.data as T;
 }
 
-export async function login(username: string, password: string, totp?: string): Promise<void> {
+export async function login(username: string, password: string, totp?: string, backupCode?: string): Promise<void> {
   const body: Record<string, string> = { username, password };
   if (totp) body.totp = totp;
+  if (backupCode) body.backup_code = backupCode;
   let res: Response;
   try {
     res = await fetch('/api/v2/auth/login/', {

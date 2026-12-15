@@ -11,6 +11,7 @@
   let username = $state('admin');
   let password = $state('');
   let totp = $state('');
+  let mfaMode = $state<'totp' | 'backup_code'>('totp');
   let showPassword = $state(false);
   let needsTotp = $state(false);
   let loading = $state(false);
@@ -24,9 +25,19 @@
       error = 'Enter your username and password.';
       return;
     }
+    const code = totp.trim();
+    if (needsTotp && !code) {
+      error = 'Enter your authenticator code or backup code.';
+      return;
+    }
     loading = true;
     try {
-      await login(username.trim(), password, totp.trim() || undefined);
+      await login(
+        username.trim(),
+        password,
+        needsTotp && mfaMode === 'totp' ? code : undefined,
+        needsTotp && mfaMode === 'backup_code' ? code : undefined
+      );
       const me = await fetch('/api/v3/mallard/me', { credentials: 'same-origin' })
         .then((r) => r.json())
         .then((j) => j.data as MeData);
@@ -36,7 +47,7 @@
     } catch (err) {
       if (err instanceof ApiError) {
         error = err.message;
-        if (/totp|2fa|authenticator/i.test(err.message) || err.code === '2FA' || err.code === 'TOTP_REQUIRED') {
+        if (!code || /totp|2fa|authenticator/i.test(err.message) || err.code === '2FA' || err.code === 'TOTP_REQUIRED') {
           needsTotp = true;
         }
       } else {
@@ -123,19 +134,34 @@
           </div>
         </label>
         {#if needsTotp}
-          <label class="field">
-            <span>Authenticator code</span>
-            <input
-              type="text"
-              name="totp"
-              inputmode="numeric"
-              autocomplete="one-time-code"
-              maxlength="6"
-              bind:value={totp}
-              disabled={loading}
-              placeholder="6-digit code"
-            />
-          </label>
+          <div class="mfa-row">
+            <label class="field">
+              <span>MFA method</span>
+              <select bind:value={mfaMode} disabled={loading}>
+                <option value="totp">Authenticator app (6-digit code)</option>
+                <option value="backup_code">Backup recovery code</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>{mfaMode === 'totp' ? 'Authenticator code' : 'Backup code'}</span>
+              <input
+                type="text"
+                name="totp"
+                inputmode={mfaMode === 'totp' ? 'numeric' : 'text'}
+                autocomplete="one-time-code"
+                maxlength={mfaMode === 'totp' ? 6 : 24}
+                bind:value={totp}
+                disabled={loading}
+                placeholder={mfaMode === 'totp' ? '6-digit code' : 'ABCD-EFGH-IJKL-MNOP'}
+                spellcheck="false"
+                autocapitalize="characters"
+              />
+            </label>
+          </div>
+        {:else}
+          <button type="button" class="mfa-toggle" onclick={() => { needsTotp = true; totp = ''; }} disabled={loading}>
+            Signing in with an authenticator or backup code?
+          </button>
         {/if}
 
         {#if error}
@@ -159,6 +185,12 @@
 </div>
 
 <style>
+  .mfa-toggle { justify-self: start; border: none; background: none; padding: 0; color: var(--accent-bright); font-size: 11.5px; font-weight: 550; cursor: pointer; text-align: left; }
+  .mfa-toggle:hover { text-decoration: underline; text-underline-offset: 2px; }
+  .mfa-row { display: grid; grid-template-columns: 0.9fr 1.1fr; gap: 8px; }
+  .mfa-row select { width: 100%; height: 36px; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 7px; color: var(--text); padding: 0 8px; font-size: 12px; outline: none; }
+  .mfa-row select:focus { border-color: var(--accent); }
+  @media (max-width: 460px) { .mfa-row { grid-template-columns: 1fr; } }
   .login-shell {
     height: 100%;
     display: grid;

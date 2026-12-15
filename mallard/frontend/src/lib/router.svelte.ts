@@ -41,6 +41,7 @@ export function parseRoute(path: string, search: string) {
   if (clean === '/settings') return { name: 'settings' as const, query };
   if (clean === '/settings/access') return { name: 'access' as const, query };
   if (clean === '/settings/audit') return { name: 'audit' as const, query };
+  if (clean === '/settings/security') return { name: 'security' as const, query };
   const m = clean.match(/^\/servers\/([a-z0-9-]+)\/(overview|console|players|performance|backups|files|host|schedules|config|update|webhooks)\/?$/i);
   if (m) {
     const section = m[2].toLowerCase() as Section;

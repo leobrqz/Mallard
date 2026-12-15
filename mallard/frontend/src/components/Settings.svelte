@@ -234,6 +234,7 @@
             <div><dt>Authority</dt><dd>{me.user.superuser ? 'Super user' : 'Role-scoped user'}</dd></div>
             <div><dt>Roles</dt><dd>{me.user.roles.length ? me.user.roles.join(', ') : 'No roles assigned'}</dd></div>
           </dl>
+          <button class="btn btn-primary logout-btn" onclick={() => navigate('/mallard/settings/security')}><ShieldCheck size={13} /> Security, MFA &amp; API keys</button>
           <button class="btn logout-btn" onclick={onLogout}>Sign out of Mallard</button>
         </section>
 

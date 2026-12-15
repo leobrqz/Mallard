@@ -313,6 +313,39 @@ export interface AuditEntry {
   source_ip?: string | null;
 }
 
+export interface ApiKeyRecord {
+  id: number;
+  name: string;
+  created: string | null;
+  full_access: boolean;
+  server_permissions: string;
+  crafty_permissions: string;
+}
+
+export interface TotpMethod {
+  id: string;
+  name: string;
+}
+
+export interface PasskeyRecord {
+  id: string;
+  name: string;
+  device_type: string;
+  backed_up: boolean;
+  created_at: string | null;
+  last_used_at: string | null;
+}
+
+export interface SecurityData {
+  user: { id: string; username: string; superuser: boolean };
+  api_keys: ApiKeyRecord[];
+  totp: TotpMethod[];
+  recovery_code_count: number;
+  passkeys: PasskeyRecord[];
+  passkeys_enabled: boolean;
+  allowed_crafty_permissions: string[];
+}
+
 export interface AccessData {
   users: AccessUser[];
   roles: AccessRole[];
