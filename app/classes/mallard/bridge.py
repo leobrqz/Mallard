@@ -13,6 +13,9 @@ Protocol (loopback HTTP, Bearer token, read-only; see docs/mallard/BRIDGE.md):
 * ``GET /catalog?server_id=...`` -> ``{"commands": [CommandDef, ...]}``
 * ``GET /suggest?server_id=...&user_id=...&line=...&cursor=...`` ->
   ``{"suggestions": [{"value": "...", "detail": "..."}]}``
+* ``GET /telemetry?server_id=...`` -> read-only Paper telemetry (TPS, MSPT,
+  JVM/GC, player ping and per-world entity/chunk counts) or
+  ``{"available": false, "reason": "..."}``
 
 The bridge must never execute a game command to answer a request.  The backend
 enforces authentication, server access and permissions before calling it,
@@ -49,6 +52,106 @@ def _timeout_seconds() -> float:
         ms = 300.0
     ms = max(50.0, min(ms, 2000.0))
     return ms / 1000.0
+
+
+def _telemetry_timeout_seconds() -> float:
+    raw = os.environ.get("MALLARD_BRIDGE_TELEMETRY_TIMEOUT_MS", "700")
+    try:
+        ms = float(raw)
+    except ValueError:
+        ms = 700.0
+    ms = max(100.0, min(ms, 3000.0))
+    return ms / 1000.0
+
+
+def _num(value: t.Any, minimum: float | None = None, maximum: float | None = None) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    result = float(value)
+    if result != result or result in (float("inf"), float("-inf")):
+        return None
+    if minimum is not None:
+        result = max(minimum, result)
+    if maximum is not None:
+        result = min(maximum, result)
+    return result
+
+
+def clean_telemetry(raw: t.Any) -> dict:
+    """Validate and bound the optional Paper telemetry snapshot."""
+    if not isinstance(raw, dict):
+        return {"available": False, "reason": "Mallard Bridge returned no telemetry"}
+    if not raw.get("available"):
+        return {
+            "available": False,
+            "reason": str(raw.get("reason") or "telemetry unavailable")[:160],
+        }
+    tps_raw = raw.get("tps") if isinstance(raw.get("tps"), list) else []
+    tps = []
+    for item in tps_raw[:3]:
+        value = _num(item, 0.0, 20.0)
+        if value is not None:
+            tps.append(round(value, 3))
+    mspt = _num(raw.get("mspt"), 0.0, 600000.0)
+    jvm_raw = raw.get("jvm") if isinstance(raw.get("jvm"), dict) else {}
+    gc = []
+    for item in (jvm_raw.get("garbage_collectors") or [])[:16]:
+        if not isinstance(item, dict):
+            continue
+        gc.append(
+            {
+                "name": str(item.get("name") or "GC")[:80],
+                "count": int(_num(item.get("count"), -1, 1e12) or -1),
+                "time_ms": int(_num(item.get("time_ms"), -1, 1e12) or -1),
+            }
+        )
+    jvm = {
+        "used_bytes": int(_num(jvm_raw.get("used_bytes"), 0, 1e15) or 0),
+        "total_bytes": int(_num(jvm_raw.get("total_bytes"), 0, 1e15) or 0),
+        "max_bytes": int(_num(jvm_raw.get("max_bytes"), 0, 1e15) or 0),
+        "uptime_ms": int(_num(jvm_raw.get("uptime_ms"), 0, 1e15) or 0),
+        "garbage_collectors": gc,
+    }
+    players = []
+    for item in (raw.get("players") or [])[:200]:
+        if not isinstance(item, dict):
+            continue
+        name = item.get("name")
+        if not isinstance(name, str) or not name.strip():
+            continue
+        players.append(
+            {
+                "name": name.strip()[:32],
+                "ping_ms": int(_num(item.get("ping_ms"), 0, 60000) or 0),
+                "world": str(item.get("world") or "")[:80],
+            }
+        )
+    worlds = []
+    for item in (raw.get("worlds") or [])[:50]:
+        if not isinstance(item, dict):
+            continue
+        name = item.get("name")
+        if not isinstance(name, str) or not name.strip():
+            continue
+        worlds.append(
+            {
+                "name": name.strip()[:80],
+                "players": int(_num(item.get("players"), 0, 1e6) or 0),
+                "entities": int(_num(item.get("entities"), 0, 1e7) or 0),
+                "loaded_chunks": int(_num(item.get("loaded_chunks"), 0, 1e7) or 0),
+            }
+        )
+    captured = _num(raw.get("captured_at_ms"), 0, 1e15)
+    return {
+        "available": True,
+        "source": "mallard-bridge",
+        "captured_at_ms": int(captured) if captured is not None else None,
+        "tps": tps,
+        "mspt": round(mspt, 2) if mspt is not None else None,
+        "jvm": jvm,
+        "players": players,
+        "worlds": worlds,
+    }
 
 
 def _clean_suggestions(raw: t.Any) -> list[BridgeSuggestion]:
@@ -89,6 +192,9 @@ class CompletionProvider(t.Protocol):
     ) -> t.Optional[list[BridgeSuggestion]]:
         """Return read-only suggestions or ``None`` when unavailable."""
 
+    async def telemetry(self, server_id: str) -> dict:
+        """Return a bounded read-only telemetry snapshot or unavailable state."""
+
 
 class NullBridgeProvider:
     """Default provider used until an operator configures a local bridge."""
@@ -110,6 +216,9 @@ class NullBridgeProvider:
         self, server_id: str, user_id: int, line: str, cursor: int
     ) -> t.Optional[list[BridgeSuggestion]]:
         return None
+
+    async def telemetry(self, server_id: str) -> dict:
+        return {"available": False, "reason": self.REASON}
 
 
 class HttpBridgeProvider:
@@ -196,6 +305,18 @@ class HttpBridgeProvider:
         if data is None:
             return None
         return _clean_suggestions(data.get("suggestions"))
+
+    async def telemetry(self, server_id: str) -> dict:
+        data = await self._get(
+            f"/telemetry?server_id={quote(str(server_id))}",
+            timeout=_telemetry_timeout_seconds(),
+        )
+        if data is None:
+            return {
+                "available": False,
+                "reason": "Mallard Bridge is unreachable or its telemetry endpoint is unavailable",
+            }
+        return clean_telemetry(data)
 
 
 _provider_cache: t.Optional[tuple[tuple[str, str], CompletionProvider]] = None

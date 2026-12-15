@@ -75,6 +75,7 @@ public final class BridgeHttpServer implements AutoCloseable {
     private final int requestedPort;
     private final byte[] expectedToken;
     private final BridgeCompletionSource source;
+    private final BridgeTelemetrySource telemetrySource;
     private final Logger logger;
 
     private HttpServer server;
@@ -83,6 +84,11 @@ public final class BridgeHttpServer implements AutoCloseable {
     private boolean running;
 
     public BridgeHttpServer(int port, String token, BridgeCompletionSource source, Logger logger) {
+        this(port, token, source, null, logger);
+    }
+
+    public BridgeHttpServer(int port, String token, BridgeCompletionSource source,
+                            BridgeTelemetrySource telemetrySource, Logger logger) {
         if (port < 0 || port > 65535) {
             throw new IllegalArgumentException("port must be between 0 and 65535");
         }
@@ -95,6 +101,7 @@ public final class BridgeHttpServer implements AutoCloseable {
         this.requestedPort = port;
         this.expectedToken = token.getBytes(StandardCharsets.UTF_8);
         this.source = source;
+        this.telemetrySource = telemetrySource;
         this.logger = logger == null ? Logger.getLogger("MallardBridge") : logger;
         this.boundPort = port;
     }
@@ -177,7 +184,8 @@ public final class BridgeHttpServer implements AutoCloseable {
             return;
         }
         String path = exchange.getRequestURI().getPath();
-        if (!"/health".equals(path) && !"/catalog".equals(path) && !"/suggest".equals(path)) {
+        if (!"/health".equals(path) && !"/catalog".equals(path) && !"/suggest".equals(path)
+                && !"/telemetry".equals(path)) {
             sendJson(exchange, 404, BridgeJson.error("not_found"), Map.of());
             return;
         }
@@ -190,7 +198,32 @@ public final class BridgeHttpServer implements AutoCloseable {
             case "/health" -> sendJson(exchange, 200, BridgeJson.health(), Map.of());
             case "/catalog" -> handleCatalog(exchange);
             case "/suggest" -> handleSuggest(exchange);
+            case "/telemetry" -> handleTelemetry(exchange);
             default -> sendJson(exchange, 404, BridgeJson.error("not_found"), Map.of());
+        }
+    }
+
+    private void handleTelemetry(HttpExchange exchange) throws IOException {
+        Map<String, String> params = parseQuery(exchange.getRequestURI().getRawQuery());
+        String serverId = requireParam(params, "server_id");
+        if (!UUID_PATTERN.matcher(serverId).matches()) {
+            throw new BadRequestException("invalid_parameter", "server_id");
+        }
+        if (telemetrySource == null) {
+            sendJson(exchange, 200, BridgeJson.telemetryUnavailable("telemetry_not_configured"), Map.of());
+            return;
+        }
+        try {
+            TelemetrySnapshot snapshot = telemetrySource.snapshot();
+            if (snapshot == null) {
+                sendJson(exchange, 200, BridgeJson.telemetryUnavailable("telemetry_unavailable"), Map.of());
+                return;
+            }
+            sendJson(exchange, 200, BridgeJson.telemetry(snapshot), Map.of());
+        } catch (Throwable t) {
+            logger.log(Level.WARNING, "Mallard Bridge telemetry snapshot failed ("
+                    + t.getClass().getSimpleName() + ")");
+            sendJson(exchange, 200, BridgeJson.telemetryUnavailable("telemetry_unavailable"), Map.of());
         }
     }
 

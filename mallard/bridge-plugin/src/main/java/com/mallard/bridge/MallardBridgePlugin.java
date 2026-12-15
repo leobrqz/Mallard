@@ -18,6 +18,7 @@ package com.mallard.bridge;
 
 import com.mallard.bridge.core.BridgeHttpServer;
 import com.mallard.bridge.paper.BukkitCompletionSource;
+import com.mallard.bridge.paper.BukkitTelemetrySource;
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -67,12 +68,13 @@ public final class MallardBridgePlugin extends JavaPlugin {
             }
         }, 40L, 40L);
 
-        BridgeHttpServer server = new BridgeHttpServer(port, token, completionSource, getLogger());
+        BukkitTelemetrySource telemetrySource = new BukkitTelemetrySource(this, timeoutMs);
+        BridgeHttpServer server = new BridgeHttpServer(port, token, completionSource, telemetrySource, getLogger());
         try {
             server.start();
             bridgeServer = server;
             getLogger().info("Mallard Bridge listening on http://127.0.0.1:" + server.port()
-                    + " (read-only; " + completionSource.catalogSize() + " command labels; token source: "
+                    + " (read-only; " + completionSource.catalogSize() + " command labels; telemetry enabled; token source: "
                     + (tokenFromEnvironment ? ENV_TOKEN + " environment variable" : "config.yml") + ")");
         } catch (IOException e) {
             getLogger().severe("Mallard Bridge could not bind 127.0.0.1:" + port + " ("

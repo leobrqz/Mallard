@@ -149,6 +149,50 @@ export interface HistoryData {
   source: string;
 }
 
+export interface TelemetryGc {
+  name: string;
+  count: number;
+  time_ms: number;
+}
+
+export interface TelemetryWorld {
+  name: string;
+  players: number;
+  entities: number;
+  loaded_chunks: number;
+}
+
+export interface TelemetryPlayer {
+  name: string;
+  ping_ms: number;
+  world: string;
+}
+
+export interface TelemetryInfo {
+  available: boolean;
+  reason?: string;
+  source?: string;
+  captured_at_ms?: number | null;
+  tps?: number[];
+  mspt?: number | null;
+  jvm?: {
+    used_bytes: number;
+    total_bytes: number;
+    max_bytes: number;
+    uptime_ms: number;
+    garbage_collectors: TelemetryGc[];
+  };
+  players?: TelemetryPlayer[];
+  worlds?: TelemetryWorld[];
+}
+
+export interface TelemetryData {
+  server: ServerRow;
+  permissions: Permissions;
+  telemetry: TelemetryInfo;
+  sampled_at: string | null;
+}
+
 export interface OverviewData {
   server: ServerRow;
   permissions: Permissions;
@@ -159,6 +203,7 @@ export interface OverviewData {
   recent_logs: string[];
   logs_allowed: boolean;
   active_alerts?: ActiveAlert[];
+  telemetry?: TelemetryInfo;
 }
 
 export interface BridgeStatus {
@@ -271,6 +316,7 @@ export interface PlayerProfile {
   session_count: number;
   current_session_start: string | null;
   current_session_seconds: number | null;
+  ping_ms?: number | null;
   sessions: PlayerSession[];
   activity: PlayerActivityDay[];
 }
@@ -284,6 +330,7 @@ export interface PlayersData {
   ops: string[];
   profiles?: PlayerProfile[];
   tracking?: { retention_days: number; oldest_session: string | null };
+  telemetry_available?: boolean;
 }
 
 export interface FileEntry {

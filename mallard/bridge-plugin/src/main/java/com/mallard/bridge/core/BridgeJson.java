@@ -82,6 +82,116 @@ public final class BridgeJson {
         return out.toString();
     }
 
+    public static String telemetryUnavailable(String reason) {
+        return "{\"available\":false,\"reason\":" + quote(reason == null ? "unavailable" : reason) + "}";
+    }
+
+    private static String number(Double value) {
+        if (value == null || !Double.isFinite(value)) {
+            return "null";
+        }
+        return Double.toString(value);
+    }
+
+    public static String telemetry(TelemetrySnapshot snapshot) {
+        if (snapshot == null) {
+            return telemetryUnavailable("telemetry unavailable");
+        }
+        StringBuilder out = new StringBuilder(512);
+        out.append("{\"available\":true,\"captured_at_ms\":").append(snapshot.capturedAtEpochMs())
+                .append(",\"tps\":[");
+        boolean first = true;
+        for (Double value : snapshot.tps()) {
+            if (value == null || !Double.isFinite(value)) {
+                continue;
+            }
+            if (!first) {
+                out.append(',');
+            }
+            first = false;
+            out.append(number(Math.max(0.0, Math.min(20.0, value))));
+        }
+        out.append("],\"mspt\":").append(number(
+                snapshot.mspt() == null ? null : Math.max(0.0, Math.min(60000.0, snapshot.mspt()))));
+        out.append(",\"jvm\":");
+        TelemetrySnapshot.JvmStats jvm = snapshot.jvm();
+        if (jvm == null) {
+            out.append("null");
+        } else {
+            out.append("{\"used_bytes\":").append(Math.max(0L, jvm.usedBytes()))
+                    .append(",\"total_bytes\":").append(Math.max(0L, jvm.totalBytes()))
+                    .append(",\"max_bytes\":").append(Math.max(0L, jvm.maxBytes()))
+                    .append(",\"uptime_ms\":").append(Math.max(0L, jvm.uptimeMs()))
+                    .append(",\"garbage_collectors\":[");
+            boolean firstGc = true;
+            List<TelemetrySnapshot.GcStats> collectors = jvm.garbageCollectors();
+            if (collectors != null) {
+                for (TelemetrySnapshot.GcStats gc : collectors) {
+                    if (gc == null) {
+                        continue;
+                    }
+                    if (collectors.size() > 16 && !firstGc) {
+                        break;
+                    }
+                    if (!firstGc) {
+                        out.append(',');
+                    }
+                    firstGc = false;
+                    String name = gc.name() == null ? "GC" : gc.name();
+                    out.append("{\"name\":").append(quote(name))
+                            .append(",\"count\":").append(Math.max(-1L, gc.count()))
+                            .append(",\"time_ms\":").append(Math.max(-1L, gc.timeMs()))
+                            .append('}');
+                }
+            }
+            out.append("]}");
+        }
+        out.append(",\"players\":[");
+        boolean firstPlayer = true;
+        List<TelemetrySnapshot.PlayerInfo> players = snapshot.players();
+        if (players != null) {
+            int playerLimit = Math.min(200, players.size());
+            for (int i = 0; i < playerLimit; i++) {
+                TelemetrySnapshot.PlayerInfo player = players.get(i);
+                if (player == null || player.name() == null || player.name().isBlank()) {
+                    continue;
+                }
+                if (!firstPlayer) {
+                    out.append(',');
+                }
+                firstPlayer = false;
+                out.append("{\"name\":").append(quote(player.name()))
+                        .append(",\"ping_ms\":").append(Math.max(0, Math.min(60000, player.pingMs())))
+                        .append(",\"world\":").append(quote(player.world() == null ? "" : player.world()))
+                        .append('}');
+            }
+        }
+        out.append("],\"worlds\":[");
+        boolean firstWorld = true;
+        List<TelemetrySnapshot.WorldInfo> worlds = snapshot.worlds();
+        if (worlds != null) {
+            for (TelemetrySnapshot.WorldInfo world : worlds) {
+                if (world == null) {
+                    continue;
+                }
+                if (!firstWorld) {
+                    out.append(',');
+                }
+                firstWorld = false;
+                out.append("{\"name\":").append(quote(world.name() == null ? "world" : world.name()))
+                        .append(",\"players\":").append(Math.max(0, world.players()))
+                        .append(",\"entities\":").append(Math.max(0, world.entities()))
+                        .append(",\"loaded_chunks\":").append(Math.max(0, world.loadedChunks()))
+                        .append('}');
+                if (out.length() > 32768) {
+                    break;
+                }
+            }
+        }
+        out.append("]}");
+        return out.toString();
+    }
+
     public static String quote(String value) {
         if (value == null) {
             return "null";

@@ -312,8 +312,13 @@
         </div>
         <div class="metric">
           <span class="metric-label"><Gauge size={12} /> TPS / MSPT</span>
-          <span class="metric-value muted-value">Not reported</span>
-          <span class="metric-sub">Needs Paper telemetry bridge</span>
+          {#if data.telemetry?.available && data.telemetry.tps && data.telemetry.tps.length > 0}
+            <span class="metric-value tabular ok">{data.telemetry.tps[0].toFixed(2)} <span class="metric-dim">TPS{data.telemetry.mspt !== null && data.telemetry.mspt !== undefined ? ` · ${data.telemetry.mspt.toFixed(1)} ms` : ''}</span></span>
+            <span class="metric-sub">Mallard Bridge telemetry · live Paper server</span>
+          {:else}
+            <span class="metric-value muted-value">Not reported</span>
+            <span class="metric-sub">Needs Paper telemetry bridge</span>
+          {/if}
         </div>
         <div class="metric">
           <span class="metric-label"><MemoryStick size={12} /> Process memory</span>

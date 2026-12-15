@@ -305,6 +305,7 @@
                       {/if}
                     </span>
                     {#if prof}<span class="session-meta">· Recorded {formatDuration(prof.playtime_seconds)}</span>{/if}
+                    {#if prof?.ping_ms !== null && prof?.ping_ms !== undefined}<span class="session-meta">· {prof.ping_ms} ms</span>{/if}
                   </span>
                 </span>
                 <span class="player-actions">
@@ -396,7 +397,14 @@
                   <div><dt>Last seen</dt><dd>{selectedProfile.last_seen ? formatDateTime(selectedProfile.last_seen) : selectedProfile.cache_last_seen || 'Not recorded'}</dd></div>
                   <div><dt>First session tracked</dt><dd>{selectedProfile.first_seen ? formatDateTime(selectedProfile.first_seen) : 'None yet'}</dd></div>
                   <div><dt>Sessions recorded</dt><dd class="tabular">{selectedProfile.session_count}</dd></div>
-                  <div><dt>Ping</dt><dd class="muted-dd">Not reported by Crafty's ping sample</dd></div>
+                  <div>
+                    <dt>Ping</dt>
+                    {#if selectedProfile.ping_ms !== null && selectedProfile.ping_ms !== undefined}
+                      <dd class="tabular">{selectedProfile.ping_ms} ms <span class="muted-dd">· Paper telemetry</span></dd>
+                    {:else}
+                      <dd class="muted-dd">Not reported by Crafty's ping sample</dd>
+                    {/if}
+                  </div>
                 </dl>
                 <div class="activity-block">
                   <div class="activity-head">

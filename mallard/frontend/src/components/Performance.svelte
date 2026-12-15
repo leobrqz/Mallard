@@ -21,7 +21,7 @@
   import { navigate, updateQuery } from '../lib/router.svelte';
   import { themeState } from '../lib/theme.svelte';
   import { toast, requestConfirm } from '../lib/ui.svelte';
-  import type { HistoryData, OverviewData, ServerRow, SparkData } from '../lib/types';
+  import type { HistoryData, OverviewData, ServerRow, SparkData, TelemetryData, TelemetryInfo } from '../lib/types';
   import { bytes, formatTime, parseLogLevel, relativeTime } from '../lib/format';
 
   let {
@@ -53,6 +53,9 @@
   let histLoading = $state(false);
   let histError = $state('');
   const histRanges = ['15m', '1h', '6h', '24h', '7d', '30d'];
+  let telemetry = $state<TelemetryInfo | null>(null);
+  let telemetryError = $state('');
+  let telemetryTimer: number | null = null;
 
   const ranges = [
     { key: '15m', label: '15m' },
@@ -118,6 +121,23 @@
     hist = null;
     histError = '';
     loadHist();
+  });
+
+  async function loadTelemetry(silent = false) {
+    try {
+      const res = await api<TelemetryData>(`/servers/${serverId}/telemetry`);
+      telemetry = res.telemetry;
+      telemetryError = '';
+    } catch (err) {
+      if (!silent) telemetryError = err instanceof Error ? err.message : 'Could not load telemetry';
+    }
+  }
+
+  $effect(() => {
+    serverId;
+    telemetry = null;
+    telemetryError = '';
+    loadTelemetry();
   });
 
   function startSpark() {
@@ -186,10 +206,14 @@
       if (document.visibilityState !== 'visible') return;
       if (spark?.running || Date.now() < sparkWatchUntil) loadSpark(true);
     }, 2000);
+    telemetryTimer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') loadTelemetry(true);
+    }, 5000);
     window.addEventListener('mallard-server-changed', onServerChanged);
     return () => {
       if (pollTimer) window.clearInterval(pollTimer);
       if (sparkCheckTimer) window.clearInterval(sparkCheckTimer);
+      if (telemetryTimer) window.clearInterval(telemetryTimer);
       window.removeEventListener('mallard-server-changed', onServerChanged);
     };
   });
@@ -197,6 +221,12 @@
   const stats = $derived(data?.stats ?? null);
   const running = $derived(Boolean(stats?.running));
   const points = $derived(data?.history.points ?? []);
+  const telemetryAvailable = $derived(Boolean(telemetry?.available));
+  const telemetryTps = $derived(telemetry?.tps ?? []);
+  const telemetryTotalEntities = $derived((telemetry?.worlds ?? []).reduce((sum, w) => sum + Number(w.entities || 0), 0));
+  const telemetryTotalChunks = $derived((telemetry?.worlds ?? []).reduce((sum, w) => sum + Number(w.loaded_chunks || 0), 0));
+  const telemetryGcRuns = $derived((telemetry?.jvm?.garbage_collectors ?? []).reduce((sum, g) => sum + Math.max(0, Number(g.count || 0)), 0));
+  const telemetryGcMs = $derived((telemetry?.jvm?.garbage_collectors ?? []).reduce((sum, g) => sum + Math.max(0, Number(g.time_ms || 0)), 0));
   const name = $derived(data?.server.name ?? server?.name ?? 'Server');
   const warningLines = $derived.by(() => {
     const lines = data?.recent_logs ?? [];
@@ -260,13 +290,23 @@
         </div>
         <div class="metric">
           <span class="label"><Gauge size={12} /> TPS / MSPT</span>
-          <span class="value muted">Not reported</span>
-          <span class="sub">Requires Paper telemetry</span>
+          {#if telemetryAvailable && telemetryTps.length > 0}
+            <span class="value tabular ok">{telemetryTps[0].toFixed(2)} <span class="metric-dim">TPS</span></span>
+            <span class="sub">{telemetry?.mspt !== null && telemetry?.mspt !== undefined ? `${telemetry.mspt.toFixed(1)} mspt · ` : ''}Mallard Bridge telemetry</span>
+          {:else}
+            <span class="value muted">Not reported</span>
+            <span class="sub">Requires Paper telemetry</span>
+          {/if}
         </div>
         <div class="metric">
           <span class="label"><Activity size={12} /> GC · entities · chunks</span>
-          <span class="value muted">Not collected</span>
-          <span class="sub">Next stage with retention store</span>
+          {#if telemetryAvailable}
+            <span class="value tabular">{telemetryTotalEntities} <span class="metric-dim">entities</span></span>
+            <span class="sub">{telemetryTotalChunks} loaded chunks · GC {telemetryGcRuns} runs / {telemetryGcMs} ms</span>
+          {:else}
+            <span class="value muted">Not collected</span>
+            <span class="sub">Next stage with retention store</span>
+          {/if}
         </div>
       </section>
 
@@ -302,6 +342,93 @@
           </p>
         {:else}
           <div class="empty"><LoaderCircle size={17} class="spin" /><div><strong>Loading chart modules…</strong><p>The performance data is ready; chart modules load on demand.</p></div></div>
+        {/if}
+      </section>
+
+      <section class="telemetry-card">
+        <div class="section-head">
+          <div>
+            <h2><Gauge size={15} /> Paper telemetry · live diagnostics</h2>
+            <p class="sub">TPS, MSPT, JVM heap/GC, per-player ping and per-world entities/loaded chunks come from the optional Mallard Bridge plugin on Paper; without the bridge these remain honestly unavailable.</p>
+          </div>
+          <span class="pill" class:pill-ok={telemetryAvailable} class:pill-warn={!telemetryAvailable && telemetry !== null}>{telemetry === null ? 'Checking…' : telemetryAvailable ? 'Bridge live' : 'Not available'}</span>
+        </div>
+        {#if telemetryError && !telemetry}
+          <div class="empty compact error"><AlertTriangle size={16} /><div><strong>Could not load telemetry</strong><p>{telemetryError}</p></div></div>
+        {:else if telemetry === null}
+          <div class="loading"><LoaderCircle size={16} class="spin" /> Checking Paper telemetry…</div>
+        {:else if !telemetryAvailable}
+          <div class="empty compact">
+            <Info size={16} />
+            <div>
+              <strong>Paper telemetry bridge not active</strong>
+              <p>{telemetry.reason || 'Mallard Bridge telemetry is unavailable.'} Install the optional Mallard Bridge plugin on Paper and configure the loopback URL/token in the backend environment to collect TPS/MSPT, JVM/GC, player ping and world entity/chunk counts. No values are fabricated.</p>
+            </div>
+          </div>
+        {:else}
+          <div class="telemetry-grid">
+            <div class="tel-stat">
+              <span>TPS (1m / 5m / 15m)</span>
+              <strong class="tabular">{telemetryTps.length ? telemetryTps.map((v) => v.toFixed(2)).join(' / ') : '—'}</strong>
+            </div>
+            <div class="tel-stat">
+              <span>MSPT (average tick)</span>
+              <strong class="tabular">{telemetry.mspt !== null && telemetry.mspt !== undefined ? `${telemetry.mspt.toFixed(2)} ms` : '—'}</strong>
+            </div>
+            <div class="tel-stat">
+              <span>JVM heap used / max</span>
+              <strong class="tabular">{bytes(telemetry.jvm?.used_bytes ?? 0)} / {bytes(telemetry.jvm?.max_bytes ?? 0)}</strong>
+            </div>
+            <div class="tel-stat">
+              <span>JVM uptime</span>
+              <strong class="tabular">{telemetry.jvm ? `${Math.floor(telemetry.jvm.uptime_ms / 60000)}m ${Math.floor((telemetry.jvm.uptime_ms % 60000) / 1000)}s` : '—'}</strong>
+            </div>
+            <div class="tel-stat">
+              <span>Garbage collection</span>
+              <strong class="tabular">{telemetryGcRuns} runs · {telemetryGcMs} ms</strong>
+            </div>
+            <div class="tel-stat">
+              <span>Entities / loaded chunks</span>
+              <strong class="tabular">{telemetryTotalEntities} / {telemetryTotalChunks}</strong>
+            </div>
+          </div>
+          <div class="telemetry-detail-grid">
+            <div>
+              <h3>Garbage collectors</h3>
+              {#if (telemetry.jvm?.garbage_collectors ?? []).length === 0}
+                <p class="spark-empty">No GC MXBeans reported.</p>
+              {:else}
+                <div class="tel-table-wrap">
+                  <table class="tel-table">
+                    <thead><tr><th>Collector</th><th>Runs</th><th>Time</th></tr></thead>
+                    <tbody>
+                      {#each telemetry.jvm?.garbage_collectors ?? [] as gc (gc.name)}
+                        <tr><td>{gc.name}</td><td class="tabular">{gc.count >= 0 ? gc.count : 'n/a'}</td><td class="tabular">{gc.time_ms >= 0 ? `${gc.time_ms} ms` : 'n/a'}</td></tr>
+                      {/each}
+                    </tbody>
+                  </table>
+                </div>
+              {/if}
+            </div>
+            <div>
+              <h3>Per-world statistics</h3>
+              {#if (telemetry.worlds ?? []).length === 0}
+                <p class="spark-empty">No loaded worlds reported.</p>
+              {:else}
+                <div class="tel-table-wrap">
+                  <table class="tel-table">
+                    <thead><tr><th>World</th><th>Players</th><th>Entities</th><th>Chunks</th></tr></thead>
+                    <tbody>
+                      {#each telemetry.worlds ?? [] as world (world.name)}
+                        <tr><td>{world.name}</td><td class="tabular">{world.players}</td><td class="tabular">{world.entities}</td><td class="tabular">{world.loaded_chunks}</td></tr>
+                      {/each}
+                    </tbody>
+                  </table>
+                </div>
+              {/if}
+            </div>
+          </div>
+          <p class="chart-note"><Info size={12} /> Source: Mallard Bridge telemetry on Paper · snapshot {telemetry.captured_at_ms ? formatTime(new Date(telemetry.captured_at_ms).toISOString()) : 'just now'} · player ping shown in Players profiles.</p>
         {/if}
       </section>
 
@@ -507,6 +634,19 @@
   .chart-box { border: 1px solid var(--border); border-radius: 9px; background: var(--surface); padding: 12px 10px 6px; }
   .chart-note { display: flex; align-items: center; gap: 5px; margin: 7px 0 0; color: var(--faint); font-size: 10.5px; }
   .stale { color: var(--warn); }
+  .value.ok { color: var(--accent-bright); }
+  .telemetry-card { margin-bottom: 20px; padding: 13px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+  .telemetry-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; margin-bottom: 10px; }
+  .tel-stat { display: grid; gap: 2px; padding: 8px 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-elevated); min-width: 0; }
+  .tel-stat span { color: var(--faint); font-size: 10px; }
+  .tel-stat strong { font-size: 12.5px; font-weight: 610; color: var(--text-soft); overflow-wrap: anywhere; }
+  .telemetry-detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .telemetry-detail-grid h3 { margin: 0 0 5px; font-size: 11px; font-weight: 600; color: var(--muted); }
+  .tel-table-wrap { border: 1px solid var(--border); border-radius: 7px; overflow-x: auto; background: var(--bg-elevated); }
+  .tel-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+  .tel-table th { text-align: left; padding: 5px 7px; color: var(--faint); font-size: 9.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  .tel-table td { padding: 5px 7px; border-bottom: 1px solid var(--border); color: var(--text-soft); white-space: nowrap; }
+  .tel-table tr:last-child td { border-bottom: none; }
   .retained-section { margin-bottom: 4px; }
   .spark-card { margin-bottom: 22px; padding: 13px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
   .spark-pills { display: flex; align-items: center; gap: 6px; flex: none; }
@@ -569,6 +709,8 @@
     .side { border-left: none; border-top: 1px solid var(--border); padding-left: 0; padding-top: 18px; }
     .spark-layout { grid-template-columns: 1fr; }
     .spark-side { border-left: none; border-top: 1px solid var(--border); padding-left: 0; padding-top: 12px; }
+    .telemetry-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .telemetry-detail-grid { grid-template-columns: 1fr; }
   }
   @media (max-width: 680px) {
     .page { padding: 16px 14px 32px; }

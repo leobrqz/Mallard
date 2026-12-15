@@ -90,6 +90,7 @@ BINARY_SUFFIXES = {
     ".webp", ".ico", ".class", ".dll", ".so", ".exe", ".bin", ".sqlite", ".db",
 }
 LIVE_STATS_CACHE: dict[str, tuple[float, dict]] = {}
+TELEMETRY_CACHE: dict[str, tuple[float, dict]] = {}
 TAG_RE = re.compile(r"<[^>]+>")
 BR_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
 
@@ -200,6 +201,25 @@ class MallardApiHandler(BaseApiHandler):
             "config": EnumPermissionsServer.CONFIG in granted,
             "players": EnumPermissionsServer.PLAYERS in granted,
         }
+
+    async def _telemetry(self, server_id: str) -> dict:
+        now = time.monotonic()
+        cached = TELEMETRY_CACHE.get(server_id)
+        if cached and now - cached[0] < 2.0:
+            return dict(cached[1])
+        provider = get_bridge_provider()
+        getter = getattr(provider, "telemetry", None)
+        if getter is None:
+            result = {"available": False, "reason": "Paper telemetry bridge not configured"}
+        else:
+            try:
+                raw = await getter(server_id)
+                result = raw if isinstance(raw, dict) else {"available": False, "reason": "Paper telemetry unavailable"}
+            except Exception as exc:
+                logger.debug("Mallard telemetry failed: %s", exc)
+                result = {"available": False, "reason": "Paper telemetry unavailable"}
+        TELEMETRY_CACHE[server_id] = (now, result)
+        return dict(result)
 
     def _require_server(self, auth_data, server_id: str) -> bool:
         if server_id in self._authorized_ids(auth_data):
@@ -586,7 +606,7 @@ class MallardLogoutHandler(MallardApiHandler):
 
 
 class MallardOverviewHandler(MallardApiHandler):
-    def get(self, server_id: str):
+    async def get(self, server_id: str):
         auth_data = self.authenticate_user()
         if not auth_data:
             return
@@ -604,6 +624,7 @@ class MallardOverviewHandler(MallardApiHandler):
         perms = self._server_perms(auth_data, server_id)
         stats = self._stats_payload(self._stats_for(server_id))
         logs = self._read_logs(auth_data, server_id, 60)
+        telemetry = await self._telemetry(server_id)
         self.finish_json(
             200,
             {
@@ -623,6 +644,36 @@ class MallardOverviewHandler(MallardApiHandler):
                     "active_alerts": get_active_alerts(
                         self.controller.project_root, server_id
                     ),
+                    "telemetry": telemetry,
+                },
+            },
+        )
+
+
+class MallardTelemetryHandler(MallardApiHandler):
+    async def get(self, server_id: str):
+        auth_data = self.authenticate_user()
+        if not auth_data:
+            return
+        if not self._require_server(auth_data, server_id):
+            return
+        try:
+            server = self._server_data(auth_data, server_id)
+        except KeyError:
+            return self.finish_json(
+                404,
+                {"status": "error", "error": "SERVER_NOT_FOUND", "error_data": "Server not found"},
+            )
+        telemetry = await self._telemetry(server_id)
+        self.finish_json(
+            200,
+            {
+                "status": "ok",
+                "data": {
+                    "server": self._server_row(auth_data, server, with_perms=False),
+                    "permissions": self._server_perms(auth_data, server_id),
+                    "telemetry": telemetry,
+                    "sampled_at": _iso(datetime.now()),
                 },
             },
         )
@@ -1297,7 +1348,7 @@ class MallardBackupRestoreHandler(MallardApiHandler):
 
 
 class MallardPlayersHandler(MallardApiHandler):
-    def get(self, server_id: str):
+    async def get(self, server_id: str):
         auth_data = self.authenticate_user()
         if not auth_data:
             return
@@ -1411,10 +1462,19 @@ class MallardPlayersHandler(MallardApiHandler):
             profiles = []
         ops_lower = {o.lower() for o in ops}
         banned_lower = {b["name"].lower() for b in banned}
+        telemetry = await self._telemetry(server_id)
+        ping_by_name: dict[str, int] = {}
+        if telemetry.get("available"):
+            for entry in telemetry.get("players") or []:
+                if isinstance(entry, dict) and entry.get("name"):
+                    ping_by_name[str(entry["name"]).lower()] = entry.get("ping_ms")
         for profile in profiles:
             name_lower = str(profile.get("name") or "").lower()
             profile["op"] = name_lower in ops_lower
             profile["banned"] = name_lower in banned_lower
+            profile["ping_ms"] = (
+                ping_by_name.get(name_lower) if bool(profile.get("online")) else None
+            )
         monitor_config = load_monitoring_config(project_root)
         oldest_session = None
         for profile in profiles:
@@ -1438,6 +1498,7 @@ class MallardPlayersHandler(MallardApiHandler):
                         "retention_days": int(monitor_config["retention_days"]),
                         "oldest_session": oldest_session,
                     },
+                    "telemetry_available": bool(telemetry.get("available")),
                 },
             },
         )
@@ -4453,6 +4514,11 @@ def mallard_handlers(handler_args):
         (
             r"/api/v3/mallard/servers/([a-z0-9-]+)/plugins/rollback/?",
             MallardPluginRollbackHandler,
+            handler_args,
+        ),
+        (
+            r"/api/v3/mallard/servers/([a-z0-9-]+)/telemetry/?",
+            MallardTelemetryHandler,
             handler_args,
         ),
         (

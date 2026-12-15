@@ -163,9 +163,11 @@ no-store` and `X-Content-Type-Options: nosniff`.
   40 ticks (2 seconds). Nothing is fabricated or inferred from Mallard's local
   catalogue.
 - Only plain console labels (letters, digits, `_`, `-`; lower-cased, max 64
-  chars) are exposed. Namespaced keys such as `minecraft:give` or
-  `bukkit:reload` and aliases containing punctuation (for example `?`) are
-  skipped as unsafe for console label completion.
+  chars) are exposed. Namespaced Paper registry keys such as
+  `minecraft:gamemode` or `bukkit:reload` are mapped to their plain suffix
+  (`gamemode`, `reload`) because that is what console users type; keys whose
+  suffix is empty/unsafe are skipped. Aliases containing punctuation (for
+  example `?`) are skipped as unsafe for console label completion.
 - Aliases that are registered as plain keys in the command map are included as
   their own entries (`name` = alias, `summary` = `Alias for /<primary> — ...`).
   Primary command names are listed first, then aliases; each group is sorted
@@ -220,12 +222,30 @@ detail is its syntax (or `Alias for /<primary>` for aliases).
   sender. Suggestion results depend on what the registered command's own
   completer returns for the console sender.
 
+### `GET /telemetry?server_id=<uuid>`
+
+- Requires the same Bearer token. `server_id` must be a UUID (400 otherwise).
+- Returns a read-only snapshot from the Paper server main thread with a short
+  timeout (`suggest-timeout-ms`, default 150 ms). When telemetry is unavailable
+  or the main thread is stalled it returns
+  `{"available":false,"reason":"telemetry_unavailable"}` with HTTP 200 instead
+  of blocking or fabricating values.
+- Available payload shape:
+  `{"available":true,"captured_at_ms":...,"tps":[1m,5m,15m],"mspt":...,"jvm":{"used_bytes":...,"total_bytes":...,"max_bytes":...,"uptime_ms":...,"garbage_collectors":[{"name":...,"count":...,"time_ms":...}]},"players":[{"name":"...","ping_ms":0,"world":"world"}],"worlds":[{"name":"world","players":1,"entities":...,"loaded_chunks":...}]}`.
+- Values come from real Paper/Bukkit APIs (`Server#getTPS()`,
+  `Server#getAverageTickTime()`, Runtime/GC MXBeans, `Player#getPing()` and
+  `World#getEntities()/getLoadedChunks()/getPlayers()`), are clamped/capped and
+  never execute commands. Mallard's backend enforces server access before
+  calling this endpoint, caches snapshots briefly and displays them only when
+  available.
+
 ### Request flow example
 
 ```bash
 curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8765/health
 curl -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:8765/catalog?server_id=6063880d-1ff5-4616-95ac-601fd7c190da"
 curl -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:8765/suggest?server_id=6063880d-1ff5-4616-95ac-601fd7c190da&user_id=1&line=bridgecmd%20&cursor=10"
+curl -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:8765/telemetry?server_id=6063880d-1ff5-4616-95ac-601fd7c190da"
 ```
 
 ## What is verified (in this repository)
@@ -234,8 +254,9 @@ curl -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:8765/suggest?server_id=
   Paper API 1.21.4-R0.1-SNAPSHOT, and produces
   `build/libs/MallardBridge-1.0.0.jar` (plugin.yml, config.yml, pure core and
   Paper classes; no shaded dependencies).
-- 30 JUnit 5 tests pass (`./gradlew test`), exercising the extracted pure
-  core outside Paper:
+- 33 JUnit 5 tests pass (`./gradlew test`), exercising the extracted pure
+  core outside Paper (including `/telemetry` auth/validation, JSON snapshot
+  encoding and unavailable fallbacks):
   - real loopback HTTP server on an ephemeral port: `/health` exact body,
     all endpoints rejecting missing/wrong/malformed Authorization with 401,
     404 unknown paths, 405 + `Allow: GET` for non-GET methods, 400 validation
@@ -251,6 +272,11 @@ curl -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:8765/suggest?server_id=
     syntax/args, default usage handling, deterministic ordering, caps;
   - tokenization of the line before the cursor (`CompletionLine`), suggestion
     filtering (`SuggestionFilter`), text/JSON escaping helpers.
+- Live Paper 1.21.4 verification (disposable profile, crafted jar installed in
+  `plugins/`): 17/17 bridge completion checks plus 17/17 Paper telemetry checks
+  (`docs/mallard/evidence/test_telemetry_live.out`) returned real TPS/MSPT,
+  JVM heap/GC, per-world entities/loaded chunks and online-player ping from a
+  live Paper server with the bundled jar; no token values were exposed.
 - Backend compatibility: the actual `HttpBridgeProvider` from
   `app/classes/mallard/bridge.py` was run against the compiled Java HTTP core
   with a stand-in completion source: `/health` reported Enhanced mode v1,

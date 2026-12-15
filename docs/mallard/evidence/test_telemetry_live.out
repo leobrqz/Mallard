@@ -1,0 +1,71 @@
+PASS plugin telemetry requires auth 401 :: 401
+PASS plugin telemetry rejects wrong token 401 :: 401
+PASS plugin telemetry validates server_id 400 :: 400
+PASS plugin telemetry rejects POST 405 :: 405
+PASS live plugin telemetry returns available snapshot :: {'available': True, 'tps': [20.0, 20.0, 20.0], 'mspt': 2.03}
+PASS unauth telemetry API rejected 403 :: 403
+PASS viewer reads live telemetry read-only :: 200
+PASS backend telemetry API returns real TPS/MSPT/JVM/worlds/players :: {'available': True, 'tps': [20.0, 20.0, 20.0], 'mspt': 7.14, 'source': 'mallard-bridge'}
+PASS backend telemetry includes real online player ping from Paper :: [{'name': 'Alex', 'ping_ms': 0, 'world': 'world'}]
+PASS players API merges live Paper ping into online profile
+PASS overview API includes bridge telemetry
+PASS Overview shows real TPS/MSPT metric when bridge telemetry is live :: Survival
+Paper 1.21.4
+Online
+
+Mallard disposable test · World Survival · Sampled just now
+
+Restart
+Stop
+Reachability
+Reachable
+Live server ping
+Players
+1/ 10
+Online now
+TPS / MSPT
+20.00 TPS · 4.8 ms
+Mallard Bridge teleme
+PASS Performance shows live bridge telemetry section with TPS/MSPT/JVM/GC/worlds :: Paper telemetry · live diagnostics
+
+TPS, MSPT, JVM heap/GC, per-player ping and per-world entities/loaded chunks come from the optional Mallard Bridge plugin on Paper; without the bridge these remain honestly unavailable.
+
+Bridge live
+TPS (1m / 5m / 15m)
+20.00
+PASS Performance metric cards show real TPS and entity/chunk counts :: Performance
+Survival
+Online
+
+Real Crafty server statistics · process CPU, memory and players aligned on one time axis · last sample just now
+
+Open console
+Process CPU
+3.6%
+Crafty process sample
+Process memory
+853 MB
+3.0%
+PASS Players profile shows real Paper ping when bridge is live :: Alex
+Online
+OPERATOR
+Currently connected
+RECORDED PLAYTIME
+49s
+CURRENT SESSION
+11s · joined 15 Dec, 16:20:24
+LAST SEEN
+15 Dec, 16:20:35
+FIRST SESSION TRACKED
+15 Dec, 16:12:38
+SESSIONS RECORDED
+5
+PING
+0 ms · Paper telemetry
+30-day activity
+playtime per day
+2026
+PASS mobile Performance telemetry no horizontal overflow :: {'sw': 390, 'iw': 390}
+PASS no page errors in telemetry test
+
+TOTAL 17 PASS 17 FAIL 0
