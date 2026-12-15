@@ -4,6 +4,7 @@
     Activity,
     Archive,
     ArrowRight,
+    CalendarClock,
     Command,
     Cpu,
     FileText,
@@ -415,6 +416,15 @@
         icon: FolderOpen,
         target: activeServer.name,
         action: () => go(`/mallard/servers/${activeServer.id}/files`)
+      });
+      items.push({
+        id: 'page-schedules',
+        title: 'Go to Schedules',
+        subtitle: 'Recurring and cron tasks for start, stop, restart, backup or commands',
+        group: 'Navigate',
+        icon: CalendarClock,
+        target: activeServer.name,
+        action: () => go(`/mallard/servers/${activeServer.id}/schedules`)
       });
 
       const commandDenied = 'Requires the Commands permission on this server';

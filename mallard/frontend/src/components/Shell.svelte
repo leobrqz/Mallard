@@ -60,13 +60,14 @@
     backups: 'Backups',
     files: 'Files',
     host: 'Host',
+    schedules: 'Schedules',
     settings: 'Settings'
   };
 
   function selectServer(server: ServerRow, section?: Section) {
     serverMenu = false;
     ui.mobileNavOpen = false;
-    const sections: string[] = ['overview', 'console', 'players', 'performance', 'backups', 'files', 'host'];
+    const sections: string[] = ['overview', 'console', 'players', 'performance', 'backups', 'files', 'host', 'schedules'];
     const current = String(page);
     const target = section ?? (sections.includes(current) ? current : 'overview');
     navigate(`/mallard/servers/${server.id}/${target}`);
@@ -201,13 +202,13 @@
         <FolderOpen size={15} />
         <span>Files</span>
       </button>
+      <button class="nav-item" class:active={page === 'schedules'} disabled={!activeServer} onclick={() => go('schedules')}>
+        <CalendarClock size={15} />
+        <span>Schedules</span>
+      </button>
 
       {#if activeServer}
         <div class="section-label second">Crafty tools</div>
-        <button class="nav-item sub" onclick={() => legacyLink('/panel/server_schedules')}>
-          <CalendarClock size={14} />
-          <span>Schedules</span>
-        </button>
         <a class="nav-item sub" href="/panel/dashboard">
           <Server size={14} />
           <span>Crafty panel</span>

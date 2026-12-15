@@ -234,6 +234,32 @@ export interface HostData {
 
 export interface BridgeStatusData extends BridgeStatus {}
 
+export interface ScheduleItem {
+  id: number;
+  name: string;
+  action: 'start' | 'stop' | 'restart' | 'backup' | 'command';
+  command: string;
+  action_id: string | null;
+  interval: number;
+  interval_type: string;
+  start_time: string;
+  cron_string: string;
+  one_time: boolean;
+  enabled: boolean;
+  next_run: string;
+  delay: number;
+  parent: number | null;
+  can_edit?: boolean;
+}
+
+export interface SchedulesData {
+  server: ServerRow;
+  permissions: Permissions;
+  running: boolean;
+  schedules: ScheduleItem[];
+  backup_policies: { id: string; name: string }[];
+}
+
 export interface IntegrationsData {
   server: { id: string; name: string };
   bridge: BridgeStatus;

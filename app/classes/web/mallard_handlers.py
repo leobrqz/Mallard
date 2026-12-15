@@ -22,6 +22,7 @@ from pathlib import Path
 
 import orjson
 import tornado.web
+from croniter import croniter
 
 from app.classes.helpers.helpers import Helpers
 from app.classes.mallard.bridge import get_bridge_provider
@@ -1686,6 +1687,292 @@ class MallardIntegrationsHandler(MallardApiHandler):
         )
 
 
+class MallardSchedulesMixin(MallardApiHandler):
+    ACTIONS = {"start", "stop", "restart", "backup", "command"}
+    TIME_RE = re.compile(r"^\d{1,2}:\d{2}$")
+
+    def _schedules_auth(self, server_id: str):
+        auth_data = self.authenticate_user()
+        if not auth_data:
+            return None
+        if not self._require_server(auth_data, server_id):
+            return None
+        perms = self._server_perms(auth_data, server_id)
+        if not perms.get("schedule"):
+            self.finish_json(
+                403,
+                {
+                    "status": "error",
+                    "error": "NOT_AUTHORIZED",
+                    "error_data": self.helper.translation.translate(
+                        "validators", "insufficientPerms", auth_data[4]["lang"]
+                    ),
+                },
+            )
+            return None
+        return auth_data
+
+    def _find_schedule(self, server_id: str, schedule_id: str):
+        for schedule in self.controller.management.get_schedules_by_server(server_id):
+            if str(schedule.schedule_id) == str(schedule_id):
+                return schedule
+        return None
+
+    def _serialize_schedule(self, schedule) -> dict:
+        action = "command"
+        command = schedule.command or ""
+        for candidate in ("start", "stop", "restart", "backup"):
+            if command == f"{candidate}_server":
+                action = candidate
+                break
+        return {
+            "id": int(schedule.schedule_id),
+            "name": schedule.name or "Unnamed task",
+            "action": action,
+            "command": command,
+            "action_id": schedule.action_id,
+            "interval": int(schedule.interval or 0),
+            "interval_type": schedule.interval_type or "",
+            "start_time": schedule.start_time or "00:00",
+            "cron_string": schedule.cron_string or "",
+            "one_time": bool(schedule.one_time),
+            "enabled": bool(schedule.enabled),
+            "next_run": schedule.next_run or "",
+            "delay": int(schedule.delay or 0),
+            "parent": schedule.parent,
+        }
+
+    def _validate_job_payload(self, server_id: str, payload: dict) -> tuple[dict | None, str]:
+        if not isinstance(payload, dict):
+            return None, "Request body must be JSON"
+        name = payload.get("name")
+        if not isinstance(name, str) or not (1 <= len(name.strip()) <= 64):
+            return None, "Task name must be 1-64 characters"
+        action = payload.get("action")
+        if action not in self.ACTIONS:
+            return None, "Action must be start, stop, restart, backup or command"
+        command = ""
+        action_id = None
+        if action == "command":
+            raw_cmd = payload.get("command")
+            if not isinstance(raw_cmd, str):
+                return None, "Custom command is required"
+            command = raw_cmd.strip()
+            if command.startswith("/"):
+                command = command[1:].lstrip()
+            if not (1 <= len(command) <= 512) or any(ch in command for ch in ("\n", "\r", "\x00")):
+                return None, "Custom commands must be a single line up to 512 characters"
+        elif action == "backup":
+            action_id = payload.get("action_id")
+            if not isinstance(action_id, str) or not action_id:
+                return None, "Choose a backup policy for the backup task"
+            policy = next(
+                (p for p in self._backup_records(server_id) if p["id"] == action_id), None
+            )
+            if policy is None:
+                return None, "Backup policy was not found for this server"
+            command = "backup_server"
+        else:
+            command = f"{action}_server"
+        enabled = bool(payload.get("enabled", True))
+        one_time = bool(payload.get("one_time", False))
+        cron_string = str(payload.get("cron_string") or "").strip()
+        interval_type = str(payload.get("interval_type") or "").strip()
+        interval = payload.get("interval", 1)
+        try:
+            interval = int(interval)
+        except (TypeError, ValueError):
+            return None, "Interval must be a whole number"
+        if interval < 1:
+            return None, "Interval must be at least 1"
+        if cron_string:
+            if len(cron_string) > 128 or not croniter.is_valid(cron_string):
+                return None, "Cron expression is not valid (use 5 fields, e.g. 0 4 * * *)"
+            interval_type = ""
+            interval = 1
+        else:
+            if interval_type not in ("minutes", "hours", "days"):
+                return None, "Choose minutes, hours or days, or enter a cron expression"
+        start_time = str(payload.get("start_time") or "00:00").strip()
+        if not self.TIME_RE.match(start_time):
+            return None, "Start time must use HH:MM"
+        hour, minute = (int(part) for part in start_time.split(":"))
+        if hour > 23 or minute > 59:
+            return None, "Start time must use a valid 24-hour time"
+        return {
+            "server_id": server_id,
+            "name": name.strip(),
+            "action": action,
+            "command": command,
+            "action_id": action_id,
+            "interval": interval,
+            "interval_type": interval_type,
+            "start_time": start_time,
+            "cron_string": cron_string,
+            "enabled": enabled,
+            "one_time": one_time,
+            "parent": None,
+            "delay": 0,
+        }, ""
+
+
+class MallardSchedulesHandler(MallardSchedulesMixin):
+    def get(self, server_id: str):
+        auth_data = self._schedules_auth(server_id)
+        if auth_data is None:
+            return
+        try:
+            server = self._server_data(auth_data, server_id)
+        except KeyError:
+            return self.finish_json(404, {"status": "error", "error": "SERVER_NOT_FOUND", "error_data": "Server not found"})
+        schedules = self.controller.management.get_schedules_by_server(server_id)
+        items = []
+        for schedule in schedules:
+            item = self._serialize_schedule(schedule)
+            item["can_edit"] = item["interval_type"] != "reaction"
+            items.append(item)
+        items.sort(key=lambda s: s["id"])
+        stats = self._stats_payload(self._stats_for(server_id))
+        self.finish_json(
+            200,
+            {
+                "status": "ok",
+                "data": {
+                    "server": self._server_row(auth_data, server, with_perms=False),
+                    "permissions": self._server_perms(auth_data, server_id),
+                    "running": stats["running"],
+                    "schedules": items,
+                    "backup_policies": [
+                        {"id": p["id"], "name": p["name"]} for p in self._backup_records(server_id)
+                    ]
+                    if self._server_perms(auth_data, server_id).get("backup")
+                    else [],
+                },
+            },
+        )
+
+    def post(self, server_id: str):
+        auth_data = self._schedules_auth(server_id)
+        if auth_data is None:
+            return
+        try:
+            payload = orjson.loads(self.request.body or b"{}")
+        except Exception:
+            payload = None
+        job_data, err = self._validate_job_payload(server_id, payload)
+        if job_data is None:
+            return self.finish_json(400, {"status": "error", "error": "INVALID_SCHEDULE", "error_data": err})
+        before_ids = {int(s.schedule_id) for s in self.controller.management.get_schedules_by_server(server_id)}
+        schedule_id = self.tasks_manager.schedule_job(job_data)
+        after = {int(s.schedule_id) for s in self.controller.management.get_schedules_by_server(server_id)}
+        new_ids = sorted(after - before_ids)
+        if not new_ids:
+            return self.finish_json(
+                400,
+                {"status": "error", "error": "SCHEDULE_FAILED", "error_data": "Crafty could not schedule this task. Check the cron expression and server logs."},
+            )
+        self.controller.management.add_to_audit_log(
+            auth_data[4]["user_id"],
+            f"Created scheduled task '{job_data['name']}' ({job_data['action']}) via Mallard",
+            server_id=server_id,
+            source_ip=self.get_remote_ip(),
+        )
+        self.finish_json(
+            200,
+            {"status": "ok", "data": {"id": new_ids[-1], "scheduled": schedule_id is not None}},
+        )
+
+
+class MallardScheduleTaskHandler(MallardSchedulesMixin):
+    def patch(self, server_id: str, schedule_id: str):
+        auth_data = self._schedules_auth(server_id)
+        if auth_data is None:
+            return
+        schedule = self._find_schedule(server_id, schedule_id)
+        if schedule is None:
+            return self.finish_json(404, {"status": "error", "error": "SCHEDULE_NOT_FOUND", "error_data": "Scheduled task not found for this server"})
+        try:
+            payload = orjson.loads(self.request.body or b"{}")
+        except Exception:
+            payload = None
+        if not isinstance(payload, dict):
+            return self.finish_json(400, {"status": "error", "error": "INVALID_JSON", "error_data": "Request body must be JSON"})
+        if set(payload.keys()) == {"enabled"}:
+            if schedule.interval_type == "reaction":
+                return self.finish_json(400, {"status": "error", "error": "REACTION_TASK", "error_data": "Reaction tasks are managed from their parent task"})
+            try:
+                self.tasks_manager.update_job(str(schedule_id), {"enabled": bool(payload["enabled"])})
+            except Exception as exc:
+                return self.finish_json(400, {"status": "error", "error": "UPDATE_FAILED", "error_data": str(exc)})
+            self.controller.management.add_to_audit_log(
+                auth_data[4]["user_id"],
+                f"{'Enabled' if payload['enabled'] else 'Disabled'} scheduled task {schedule_id} via Mallard",
+                server_id=server_id,
+                source_ip=self.get_remote_ip(),
+            )
+            return self.finish_json(200, {"status": "ok", "data": {"id": int(schedule_id), "enabled": bool(payload["enabled"])}})
+        if schedule.interval_type == "reaction":
+            return self.finish_json(400, {"status": "error", "error": "REACTION_TASK", "error_data": "Reaction tasks are edited from the preserved Crafty schedules page"})
+        job_data, err = self._validate_job_payload(server_id, payload)
+        if job_data is None:
+            return self.finish_json(400, {"status": "error", "error": "INVALID_SCHEDULE", "error_data": err})
+        try:
+            self.tasks_manager.update_job(str(schedule_id), job_data)
+        except Exception as exc:
+            return self.finish_json(400, {"status": "error", "error": "UPDATE_FAILED", "error_data": str(exc)})
+        if not self._find_schedule(server_id, schedule_id):
+            return self.finish_json(400, {"status": "error", "error": "UPDATE_FAILED", "error_data": "Crafty could not update this schedule. Check the cron expression."})
+        self.controller.management.add_to_audit_log(
+            auth_data[4]["user_id"],
+            f"Updated scheduled task '{job_data['name']}' ({schedule_id}) via Mallard",
+            server_id=server_id,
+            source_ip=self.get_remote_ip(),
+        )
+        self.finish_json(200, {"status": "ok", "data": {"id": int(schedule_id)}})
+
+    def delete(self, server_id: str, schedule_id: str):
+        auth_data = self._schedules_auth(server_id)
+        if auth_data is None:
+            return
+        schedule = self._find_schedule(server_id, schedule_id)
+        if schedule is None:
+            return self.finish_json(404, {"status": "error", "error": "SCHEDULE_NOT_FOUND", "error_data": "Scheduled task not found for this server"})
+        try:
+            self.tasks_manager.remove_job(str(schedule_id))
+        except Exception as exc:
+            return self.finish_json(400, {"status": "error", "error": "DELETE_FAILED", "error_data": str(exc)})
+        self.controller.management.add_to_audit_log(
+            auth_data[4]["user_id"],
+            f"Deleted scheduled task '{schedule.name}' ({schedule_id}) via Mallard",
+            server_id=server_id,
+            source_ip=self.get_remote_ip(),
+        )
+        self.finish_json(200, {"status": "ok", "data": {"deleted": int(schedule_id)}})
+
+
+class MallardScheduleRunHandler(MallardSchedulesMixin):
+    def post(self, server_id: str, schedule_id: str):
+        auth_data = self._schedules_auth(server_id)
+        if auth_data is None:
+            return
+        schedule = self._find_schedule(server_id, schedule_id)
+        if schedule is None:
+            return self.finish_json(404, {"status": "error", "error": "SCHEDULE_NOT_FOUND", "error_data": "Scheduled task not found for this server"})
+        try:
+            self.tasks_manager.run_task_now(
+                str(schedule_id), auth_data[4]["user_id"], server_id, False
+            )
+        except Exception as exc:
+            return self.finish_json(400, {"status": "error", "error": "RUN_TASK_FAILED", "error_data": str(exc)})
+        self.controller.management.add_to_audit_log(
+            auth_data[4]["user_id"],
+            f"Ran scheduled task '{schedule.name}' ({schedule_id}) manually via Mallard",
+            server_id=server_id,
+            source_ip=self.get_remote_ip(),
+        )
+        self.finish_json(200, {"status": "ok", "data": {"queued": True, "id": int(schedule_id)}})
+
+
 class MallardNotFoundHandler(MallardApiHandler):
     def get(self):
         self.finish_json(
@@ -1886,6 +2173,21 @@ def mallard_handlers(handler_args):
         (
             r"/api/v3/mallard/servers/([a-z0-9-]+)/files/upload/?",
             MallardFileUploadHandler,
+            handler_args,
+        ),
+        (
+            r"/api/v3/mallard/servers/([a-z0-9-]+)/schedules/?",
+            MallardSchedulesHandler,
+            handler_args,
+        ),
+        (
+            r"/api/v3/mallard/servers/([a-z0-9-]+)/schedules/([0-9]+)/run/?",
+            MallardScheduleRunHandler,
+            handler_args,
+        ),
+        (
+            r"/api/v3/mallard/servers/([a-z0-9-]+)/schedules/([0-9]+)/?",
+            MallardScheduleTaskHandler,
             handler_args,
         ),
         (
