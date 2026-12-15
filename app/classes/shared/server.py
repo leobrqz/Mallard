@@ -1168,6 +1168,15 @@ class ServerInstance:
         self.server_scheduler.remove_job("c_" + str(self.server_id))
 
     def agree_eula(self, user_id):
+        server_path = self.server_path
+        if not server_path:
+            try:
+                server_path = HelperServers.get_server_data_by_id(self.server_id).get("path")
+            except Exception:
+                server_path = None
+        if not server_path:
+            raise ValueError("Server path is not available")
+        self.server_path = server_path
         eula_file = os.path.join(self.server_path, EULA_FILE)
         with open(eula_file, "w", encoding="utf-8") as f:
             f.write("eula=true")

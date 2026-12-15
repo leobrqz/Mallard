@@ -465,6 +465,13 @@ class MallardApiHandler(BaseApiHandler):
                 excluded_list = [x.strip() for x in raw_excluded.split(",") if x.strip()]
             else:
                 excluded_list = []
+            in_progress = False
+            try:
+                srv_obj = self.controller.servers.get_server_obj_optional(server_id)
+                if srv_obj is not None:
+                    in_progress = bool(srv_obj.check_backup_by_id(backup_id))
+            except Exception:
+                in_progress = False
             records.append(
                 {
                     "id": backup_id,
@@ -477,6 +484,7 @@ class MallardApiHandler(BaseApiHandler):
                     "max_backups": int(cfg_dict.get("max_backups") or 0),
                     "status": str(status.get("status") or "Unknown"),
                     "message": str(status.get("message") or ""),
+                    "in_progress": in_progress,
                     "before": str(cfg_dict.get("before") or ""),
                     "after": str(cfg_dict.get("after") or ""),
                     "excluded_dirs": excluded_list,
@@ -4283,6 +4291,33 @@ class MallardSecurityHandler(MallardApiHandler):
         )
 
 
+class MallardPanelSettingsHandler(MallardApiHandler):
+    """Read-only view of the panel configuration for the official CLI.
+
+    Writes continue through Crafty's validated `/api/v2/crafty/config/` PATCH
+    handler; this endpoint only exposes the same non-secret settings the
+    superuser UI can read.
+    """
+
+    def get(self):
+        auth_data = self.authenticate_user()
+        if not auth_data:
+            return
+        if not self.is_superuser(auth_data):
+            return self.finish_json(
+                403,
+                {
+                    "status": "error",
+                    "error": "NOT_AUTHORIZED",
+                    "error_data": "Panel settings require a superuser session",
+                },
+            )
+        config = self.helper.get_all_settings() or {}
+        if not isinstance(config, dict):
+            config = {}
+        self.finish_json(200, {"status": "ok", "data": {"config": config}})
+
+
 class MallardSupportLogsHandler(MallardApiHandler):
     """Build a bounded support-log zip on demand without blocking on timers.
 
@@ -4523,6 +4558,7 @@ def mallard_handlers(handler_args):
         (r"/mallard/.*", MallardPageHandler, handler_args),
         (r"/ws/mallard/?", MallardLogSocketHandler, handler_args),
         (r"/api/v3/mallard/me/?", MallardMeHandler, handler_args),
+        (r"/api/v3/mallard/settings/panel/?", MallardPanelSettingsHandler, handler_args),
         (r"/api/v3/mallard/access/?", MallardAccessHandler, handler_args),
         (r"/api/v3/mallard/security/?", MallardSecurityHandler, handler_args),
         (r"/api/v3/mallard/support-logs/?", MallardSupportLogsHandler, handler_args),
