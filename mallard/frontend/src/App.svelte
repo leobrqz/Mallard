@@ -7,6 +7,9 @@
   import Players from './components/Players.svelte';
   import Performance from './components/Performance.svelte';
   import Backups from './components/Backups.svelte';
+  import Files from './components/Files.svelte';
+  import Host from './components/Host.svelte';
+  import Settings from './components/Settings.svelte';
   import CommandPalette from './components/CommandPalette.svelte';
   import ConfirmDialog from './components/ConfirmDialog.svelte';
   import AboutDialog from './components/AboutDialog.svelte';
@@ -25,6 +28,11 @@
     if (!me) return null;
     if ('serverId' in route && route.serverId) {
       return me.servers.find((s) => s.id === route.serverId) ?? null;
+    }
+    if (route.name === 'settings' && me.servers.length > 0) {
+      let last = '';
+      try { last = localStorage.getItem('mallard-last-server') ?? ''; } catch { /* ignore */ }
+      return me.servers.find((s) => s.id === last) ?? me.servers[0];
     }
     return null;
   });
@@ -118,7 +126,7 @@
   <Shell
     {me}
     {activeServer}
-    page={route.name === 'overview' || route.name === 'console' || route.name === 'players' || route.name === 'performance' || route.name === 'backups' || route.name === 'notfound' ? route.name : 'home'}
+    page={route.name === 'overview' || route.name === 'console' || route.name === 'players' || route.name === 'performance' || route.name === 'backups' || route.name === 'files' || route.name === 'host' || route.name === 'settings' || route.name === 'notfound' ? route.name : 'home'}
     onLogout={handleLogout}
   >
     {#if route.name === 'overview' && activeServer}
@@ -138,6 +146,12 @@
       <Performance server={activeServer} serverId={activeServer.id} range={route.query.get('range') ?? '1h'} onRefresh={refreshMe} />
     {:else if route.name === 'backups' && activeServer}
       <Backups server={activeServer} serverId={activeServer.id} onRefresh={refreshMe} />
+    {:else if route.name === 'files' && activeServer}
+      <Files server={activeServer} serverId={activeServer.id} onRefresh={refreshMe} />
+    {:else if route.name === 'host' && activeServer}
+      <Host server={activeServer} serverId={activeServer.id} onRefresh={refreshMe} />
+    {:else if route.name === 'settings'}
+      <Settings {me} {activeServer} onLogout={handleLogout} />
     {:else if ('serverId' in route && route.serverId) || route.name === 'notfound'}
       <div class="center-state">
         <div class="state-icon"><ShieldAlert size={22} /></div>

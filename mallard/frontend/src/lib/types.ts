@@ -168,6 +168,81 @@ export interface PlayersData {
   ops: string[];
 }
 
+export interface FileEntry {
+  name: string;
+  path: string;
+  type: 'dir' | 'file';
+  size_bytes: number;
+  modified_at: string;
+  editable_hint: boolean;
+}
+
+export interface FilesListing {
+  path: string;
+  parent: string | null;
+  entries: FileEntry[];
+  truncated: boolean;
+  limits: { text_bytes: number; upload_bytes: number };
+}
+
+export interface FileContent {
+  path: string;
+  contents: string;
+  size_bytes: number;
+  modified_at: string;
+}
+
+export interface HostData {
+  sampled_at: string;
+  host: {
+    cpu_percent: number;
+    cpu_cores_logical: number | null;
+    cpu_cores_physical: number | null;
+    cpu_freq_mhz: number | null;
+    load_avg: number[] | null;
+    mem_total: number | null;
+    mem_used: number | null;
+    mem_percent: number | null;
+    swap_percent: number | null;
+    disk_path: string | null;
+    disk_total: number | null;
+    disk_used: number | null;
+    disk_free: number | null;
+    disk_percent: number | null;
+    disk_read_bytes: number | null;
+    disk_write_bytes: number | null;
+    disk_read_count: number | null;
+    disk_write_count: number | null;
+    net_bytes_sent: number | null;
+    net_bytes_recv: number | null;
+    net_packets_sent: number | null;
+    net_packets_recv: number | null;
+    boot_time: string | null;
+    uptime_seconds: number | null;
+  };
+  process: {
+    server_id: string;
+    running: boolean;
+    pid: number | null;
+    cpu_percent: number | null;
+    mem_bytes: number | null;
+    mem_percent: number | null;
+    world_name: string | null;
+  };
+  crafty: HostStats | null;
+}
+
+export interface BridgeStatusData extends BridgeStatus {}
+
+export interface IntegrationsData {
+  server: { id: string; name: string };
+  bridge: BridgeStatus;
+  openmetrics: { name: string; path: string; scope: string }[];
+  plan: { jar_detected: boolean; jars: string[]; integrated: boolean; reason: string };
+  spark: { jar_detected: boolean; jars: string[]; integrated: boolean; reason: string };
+  plugin_jars: string[];
+}
+
 export interface LogsPayload {
   lines: string[];
   source: string | null;

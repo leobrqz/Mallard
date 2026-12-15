@@ -5,7 +5,9 @@
     Archive,
     ArrowRight,
     Command,
+    Cpu,
     FileText,
+    FolderOpen,
     Gauge,
     Info,
     LogOut,
@@ -14,6 +16,7 @@
     RotateCcw,
     Search,
     Server,
+    Settings as SettingsIcon,
     Square,
     Sun,
     TerminalSquare,
@@ -395,6 +398,24 @@
         target: activeServer.name,
         action: () => go(`/mallard/servers/${activeServer.id}/backups`)
       });
+      items.push({
+        id: 'page-host',
+        title: 'Go to Host',
+        subtitle: 'Host CPU, memory, drive space, disk and network I/O, uptime vs Java process',
+        group: 'Navigate',
+        icon: Cpu,
+        target: activeServer.name,
+        action: () => go(`/mallard/servers/${activeServer.id}/host`)
+      });
+      items.push({
+        id: 'page-files',
+        title: 'Go to Files',
+        subtitle: activeServer.permissions?.files ? 'Browse, edit, upload and delete server files' : 'Requires the Files permission',
+        group: 'Navigate',
+        icon: FolderOpen,
+        target: activeServer.name,
+        action: () => go(`/mallard/servers/${activeServer.id}/files`)
+      });
 
       const commandDenied = 'Requires the Commands permission on this server';
       items.push({
@@ -475,6 +496,17 @@
       action: () => {
         toggleTheme();
         close();
+      }
+    });
+    items.push({
+      id: 'settings',
+      title: 'Open Settings & integrations',
+      subtitle: 'Appearance, account, permissions, OpenMetrics and plugin status',
+      group: 'Preferences',
+      icon: SettingsIcon,
+      action: () => {
+        close();
+        navigate('/mallard/settings');
       }
     });
     items.push({

@@ -5,9 +5,10 @@
     ChevronDown,
     ChevronsUpDown,
     Command,
-    FileText,
     Archive,
     CalendarClock,
+    Cpu,
+    FolderOpen,
     Gauge,
     Info,
     LogOut,
@@ -15,6 +16,7 @@
     Moon,
     Search,
     Server,
+    Settings as SettingsIcon,
     Sun,
     TerminalSquare,
     Users,
@@ -38,7 +40,7 @@
   }: {
     me: MeData;
     activeServer: ServerRow | null;
-    page: Section | 'home' | 'notfound';
+    page: Section | 'home' | 'notfound' | 'settings';
     onLogout: () => void;
     children: Snippet;
   } = $props();
@@ -55,14 +57,18 @@
     console: 'Console',
     players: 'Players',
     performance: 'Performance',
-    backups: 'Backups'
+    backups: 'Backups',
+    files: 'Files',
+    host: 'Host',
+    settings: 'Settings'
   };
 
   function selectServer(server: ServerRow, section?: Section) {
     serverMenu = false;
     ui.mobileNavOpen = false;
-    const current = page as Section;
-    const target = section ?? (current in pageLabels ? current : 'overview');
+    const sections: string[] = ['overview', 'console', 'players', 'performance', 'backups', 'files', 'host'];
+    const current = String(page);
+    const target = section ?? (sections.includes(current) ? current : 'overview');
     navigate(`/mallard/servers/${server.id}/${target}`);
   }
 
@@ -183,17 +189,21 @@
         <Gauge size={15} />
         <span>Performance</span>
       </button>
+      <button class="nav-item" class:active={page === 'host'} disabled={!activeServer} onclick={() => go('host')}>
+        <Cpu size={15} />
+        <span>Host</span>
+      </button>
       <button class="nav-item" class:active={page === 'backups'} disabled={!activeServer} onclick={() => go('backups')}>
         <Archive size={15} />
         <span>Backups</span>
       </button>
+      <button class="nav-item" class:active={page === 'files'} disabled={!activeServer} onclick={() => go('files')}>
+        <FolderOpen size={15} />
+        <span>Files</span>
+      </button>
 
       {#if activeServer}
         <div class="section-label second">Crafty tools</div>
-        <button class="nav-item sub" onclick={() => legacyLink('/panel/server_files')}>
-          <FileText size={14} />
-          <span>Files</span>
-        </button>
         <button class="nav-item sub" onclick={() => legacyLink('/panel/server_schedules')}>
           <CalendarClock size={14} />
           <span>Schedules</span>
@@ -210,6 +220,10 @@
         <ShieldCheck size={13} />
         <span>Crafty {me.product.version} · GPLv3</span>
       </div>
+      <button class="nav-item sub" class:active={page === 'settings'} onclick={() => { navigate('/mallard/settings'); ui.mobileNavOpen = false; }}>
+        <SettingsIcon size={14} />
+        <span>Settings &amp; integrations</span>
+      </button>
       <button class="nav-item sub" onclick={() => { ui.aboutOpen = true; ui.mobileNavOpen = false; }}>
         <Info size={14} />
         <span>About &amp; licenses</span>

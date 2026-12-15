@@ -7,11 +7,14 @@ the browser; the UI only hides actions it already knows the backend refuses.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import html
 import json
 import logging
 import os
 import re
+import shutil
 import time
 import typing as t
 from datetime import datetime
@@ -34,6 +37,12 @@ logger = logging.getLogger(__name__)
 
 RANGE_HOURS = {"15m": 0.25, "1h": 1.0, "6h": 6.0, "24h": 24.0}
 MAX_LOG_LINES = 500
+MAX_TEXT_FILE_BYTES = 512 * 1024
+MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+BINARY_SUFFIXES = {
+    ".jar", ".zip", ".gz", ".tar", ".rar", ".7z", ".png", ".jpg", ".jpeg", ".gif",
+    ".webp", ".ico", ".class", ".dll", ".so", ".exe", ".bin", ".sqlite", ".db",
+}
 LIVE_STATS_CACHE: dict[str, tuple[float, dict]] = {}
 TAG_RE = re.compile(r"<[^>]+>")
 BR_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
@@ -1176,6 +1185,507 @@ class MallardPlayersActionHandler(MallardApiHandler):
         )
 
 
+class MallardFilesMixin(MallardApiHandler):
+    """Shared safe path helpers for the server file manager."""
+
+    NAME_RE = re.compile(r"^[^/\\\x00-\x1f<>:\"|?*]{1,160}$")
+
+    def _files_auth(self, server_id: str):
+        auth_data = self.authenticate_user()
+        if not auth_data:
+            return None, None
+        if not self._require_server(auth_data, server_id):
+            return None, None
+        perms = self._server_perms(auth_data, server_id)
+        if not perms.get("files"):
+            self.finish_json(
+                403,
+                {
+                    "status": "error",
+                    "error": "NOT_AUTHORIZED",
+                    "error_data": self.helper.translation.translate(
+                        "validators", "insufficientPerms", auth_data[4]["lang"]
+                    ),
+                },
+            )
+            return None, None
+        try:
+            server = self._server_data(auth_data, server_id)
+        except KeyError:
+            self.finish_json(
+                404, {"status": "error", "error": "SERVER_NOT_FOUND", "error_data": "Server not found"}
+            )
+            return None, None
+        return auth_data, Path(server["path"]).resolve()
+
+    def _safe_path(self, root: Path, rel: t.Any, allow_root: bool = False) -> tuple[Path, str]:
+        if not isinstance(rel, str):
+            raise ValueError("Path must be text")
+        text = rel.replace("\\", "/").strip()
+        if "\x00" in text or text.startswith("/") or re.match(r"^[A-Za-z]:", text):
+            raise ValueError("Invalid path")
+        parts = [part for part in text.split("/") if part not in ("", ".")]
+        if any(part == ".." for part in parts):
+            raise ValueError("Path traversal is not allowed")
+        target = (root.joinpath(*parts) if parts else root).resolve()
+        if target != root and root not in target.parents:
+            raise ValueError("Path escapes the server directory")
+        normalized = "/".join(parts)
+        if not allow_root and target == root:
+            raise ValueError("Choose a file or folder inside the server directory")
+        return target, normalized
+
+    def _entry(self, root: Path, path: Path) -> dict:
+        stat = path.stat()
+        is_dir = path.is_dir()
+        suffix = path.suffix.lower()
+        size = 0 if is_dir else int(stat.st_size)
+        return {
+            "name": path.name,
+            "path": path.relative_to(root).as_posix(),
+            "type": "dir" if is_dir else "file",
+            "size_bytes": size,
+            "modified_at": datetime.fromtimestamp(stat.st_mtime).isoformat(),
+            "editable_hint": (not is_dir) and size <= MAX_TEXT_FILE_BYTES and suffix not in BINARY_SUFFIXES,
+        }
+
+    def _audit(self, auth_data, server_id: str, message: str):
+        self.controller.management.add_to_audit_log(
+            auth_data[4]["user_id"], message, server_id=server_id, source_ip=self.get_remote_ip()
+        )
+
+
+class MallardFilesListHandler(MallardFilesMixin):
+    def get(self, server_id: str):
+        auth_data, root = self._files_auth(server_id)
+        if auth_data is None:
+            return
+        rel = self.get_query_argument("path", "")
+        try:
+            target, normalized = self._safe_path(root, rel, allow_root=True)
+        except ValueError as exc:
+            return self.finish_json(400, {"status": "error", "error": "INVALID_PATH", "error_data": str(exc)})
+        if not target.exists() or not target.is_dir():
+            return self.finish_json(404, {"status": "error", "error": "NOT_FOUND", "error_data": "Folder not found"})
+        entries = []
+        try:
+            for child in os.scandir(target):
+                try:
+                    resolved = Path(child.path).resolve()
+                    if resolved != root and root not in resolved.parents:
+                        continue
+                    entries.append(self._entry(root, Path(child.path)))
+                except OSError:
+                    continue
+        except OSError as exc:
+            return self.finish_json(403, {"status": "error", "error": "READ_FAILED", "error_data": str(exc)})
+        entries.sort(key=lambda e: (0 if e["type"] == "dir" else 1, e["name"].lower()))
+        parent = None
+        if normalized:
+            parent = "/".join(normalized.split("/")[:-1])
+        self.finish_json(
+            200,
+            {
+                "status": "ok",
+                "data": {
+                    "path": normalized,
+                    "parent": parent,
+                    "entries": entries[:2000],
+                    "truncated": len(entries) > 2000,
+                    "limits": {"text_bytes": MAX_TEXT_FILE_BYTES, "upload_bytes": MAX_UPLOAD_BYTES},
+                },
+            },
+        )
+
+
+class MallardFileContentHandler(MallardFilesMixin):
+    def get(self, server_id: str):
+        auth_data, root = self._files_auth(server_id)
+        if auth_data is None:
+            return
+        try:
+            target, normalized = self._safe_path(root, self.get_query_argument("path", ""))
+        except ValueError as exc:
+            return self.finish_json(400, {"status": "error", "error": "INVALID_PATH", "error_data": str(exc)})
+        if not target.is_file():
+            return self.finish_json(404, {"status": "error", "error": "NOT_FOUND", "error_data": "File not found"})
+        stat = target.stat()
+        if target.suffix.lower() in BINARY_SUFFIXES:
+            return self.finish_json(
+                415, {"status": "error", "error": "BINARY_FILE", "error_data": "Binary files cannot be edited as text"}
+            )
+        if stat.st_size > MAX_TEXT_FILE_BYTES:
+            return self.finish_json(
+                413,
+                {"status": "error", "error": "FILE_TOO_LARGE", "error_data": f"Text editing is limited to {MAX_TEXT_FILE_BYTES // 1024} KB"},
+            )
+        try:
+            raw = target.read_bytes()
+        except OSError as exc:
+            return self.finish_json(403, {"status": "error", "error": "READ_FAILED", "error_data": str(exc)})
+        if b"\x00" in raw[:4096]:
+            return self.finish_json(
+                415, {"status": "error", "error": "BINARY_FILE", "error_data": "Binary files cannot be edited as text"}
+            )
+        try:
+            contents = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            return self.finish_json(
+                415, {"status": "error", "error": "BINARY_FILE", "error_data": "File is not valid UTF-8 text"}
+            )
+        self.finish_json(
+            200,
+            {
+                "status": "ok",
+                "data": {
+                    "path": normalized,
+                    "contents": contents,
+                    "size_bytes": stat.st_size,
+                    "modified_at": datetime.fromtimestamp(stat.st_mtime).isoformat(),
+                },
+            },
+        )
+
+
+class MallardFileSaveHandler(MallardFilesMixin):
+    def post(self, server_id: str):
+        auth_data, root = self._files_auth(server_id)
+        if auth_data is None:
+            return
+        try:
+            payload = orjson.loads(self.request.body or b"{}")
+        except Exception:
+            return self.finish_json(400, {"status": "error", "error": "INVALID_JSON", "error_data": "Request body must be JSON"})
+        if not isinstance(payload, dict):
+            return self.finish_json(400, {"status": "error", "error": "INVALID_JSON", "error_data": "Request body must be JSON"})
+        contents = payload.get("contents")
+        if not isinstance(contents, str):
+            return self.finish_json(400, {"status": "error", "error": "INVALID_CONTENTS", "error_data": "File contents must be text"})
+        try:
+            target, normalized = self._safe_path(root, payload.get("path"))
+        except ValueError as exc:
+            return self.finish_json(400, {"status": "error", "error": "INVALID_PATH", "error_data": str(exc)})
+        if target.is_dir():
+            return self.finish_json(400, {"status": "error", "error": "IS_DIRECTORY", "error_data": "Cannot save text over a folder"})
+        if not target.parent.exists() or not target.parent.is_dir():
+            return self.finish_json(404, {"status": "error", "error": "PARENT_NOT_FOUND", "error_data": "Parent folder not found"})
+        raw = contents.encode("utf-8")
+        if len(raw) > MAX_TEXT_FILE_BYTES:
+            return self.finish_json(413, {"status": "error", "error": "FILE_TOO_LARGE", "error_data": f"Text files are limited to {MAX_TEXT_FILE_BYTES // 1024} KB"})
+        try:
+            free = shutil.disk_usage(str(target.parent)).free
+            if free < len(raw) + 1024 * 1024:
+                return self.finish_json(507, {"status": "error", "error": "NO_SPACE", "error_data": "Not enough free disk space to save this file"})
+            temp_path = target.parent / f".{target.name}.mallard.tmp"
+            temp_path.write_bytes(raw)
+            os.replace(temp_path, target)
+        except OSError as exc:
+            return self.finish_json(500, {"status": "error", "error": "WRITE_FAILED", "error_data": str(exc)})
+        self._audit(auth_data, server_id, f"Saved file {normalized} via Mallard")
+        self.finish_json(200, {"status": "ok", "data": {"path": normalized, "size_bytes": len(raw)}})
+
+
+class MallardFileCreateHandler(MallardFilesMixin):
+    def post(self, server_id: str):
+        auth_data, root = self._files_auth(server_id)
+        if auth_data is None:
+            return
+        try:
+            payload = orjson.loads(self.request.body or b"{}")
+        except Exception:
+            payload = None
+        if not isinstance(payload, dict):
+            return self.finish_json(400, {"status": "error", "error": "INVALID_JSON", "error_data": "Request body must be JSON"})
+        try:
+            parent, parent_rel = self._safe_path(root, payload.get("parent", ""), allow_root=True)
+        except ValueError as exc:
+            return self.finish_json(400, {"status": "error", "error": "INVALID_PATH", "error_data": str(exc)})
+        name = payload.get("name")
+        if not isinstance(name, str) or not self.NAME_RE.match(name) or name in (".", ".."):
+            return self.finish_json(400, {"status": "error", "error": "INVALID_NAME", "error_data": "Enter a valid file or folder name"})
+        if not parent.exists() or not parent.is_dir():
+            return self.finish_json(404, {"status": "error", "error": "PARENT_NOT_FOUND", "error_data": "Parent folder not found"})
+        target = (parent / name).resolve()
+        if root not in target.parents:
+            return self.finish_json(400, {"status": "error", "error": "INVALID_PATH", "error_data": "Path escapes the server directory"})
+        if target.exists():
+            return self.finish_json(409, {"status": "error", "error": "ALREADY_EXISTS", "error_data": "A file or folder with that name already exists"})
+        is_dir = bool(payload.get("directory"))
+        try:
+            if is_dir:
+                target.mkdir()
+            else:
+                target.write_text("", encoding="utf-8")
+        except OSError as exc:
+            return self.finish_json(500, {"status": "error", "error": "CREATE_FAILED", "error_data": str(exc)})
+        rel = target.relative_to(root).as_posix()
+        self._audit(auth_data, server_id, f"Created {'folder' if is_dir else 'file'} {rel} via Mallard")
+        self.finish_json(200, {"status": "ok", "data": self._entry(root, target)})
+
+
+class MallardFileRenameHandler(MallardFilesMixin):
+    def post(self, server_id: str):
+        auth_data, root = self._files_auth(server_id)
+        if auth_data is None:
+            return
+        try:
+            payload = orjson.loads(self.request.body or b"{}")
+        except Exception:
+            payload = None
+        if not isinstance(payload, dict):
+            return self.finish_json(400, {"status": "error", "error": "INVALID_JSON", "error_data": "Request body must be JSON"})
+        try:
+            target, normalized = self._safe_path(root, payload.get("path"))
+        except ValueError as exc:
+            return self.finish_json(400, {"status": "error", "error": "INVALID_PATH", "error_data": str(exc)})
+        new_name = payload.get("new_name")
+        if not isinstance(new_name, str) or not self.NAME_RE.match(new_name) or new_name in (".", ".."):
+            return self.finish_json(400, {"status": "error", "error": "INVALID_NAME", "error_data": "Enter a valid new name"})
+        if not target.exists():
+            return self.finish_json(404, {"status": "error", "error": "NOT_FOUND", "error_data": "File or folder not found"})
+        destination = (target.parent / new_name).resolve()
+        if root not in destination.parents:
+            return self.finish_json(400, {"status": "error", "error": "INVALID_PATH", "error_data": "Path escapes the server directory"})
+        if destination.exists():
+            return self.finish_json(409, {"status": "error", "error": "ALREADY_EXISTS", "error_data": "A file or folder with that name already exists"})
+        try:
+            os.rename(target, destination)
+        except OSError as exc:
+            return self.finish_json(500, {"status": "error", "error": "RENAME_FAILED", "error_data": str(exc)})
+        new_rel = destination.relative_to(root).as_posix()
+        self._audit(auth_data, server_id, f"Renamed {normalized} to {new_rel} via Mallard")
+        self.finish_json(200, {"status": "ok", "data": {"path": new_rel, "old_path": normalized}})
+
+
+class MallardFileDeleteHandler(MallardFilesMixin):
+    def post(self, server_id: str):
+        auth_data, root = self._files_auth(server_id)
+        if auth_data is None:
+            return
+        try:
+            payload = orjson.loads(self.request.body or b"{}")
+        except Exception:
+            payload = None
+        if not isinstance(payload, dict) or not isinstance(payload.get("paths"), list):
+            return self.finish_json(400, {"status": "error", "error": "INVALID_JSON", "error_data": "Request body must contain paths"})
+        paths = payload["paths"][:100]
+        if not paths:
+            return self.finish_json(400, {"status": "error", "error": "EMPTY_SELECTION", "error_data": "Choose at least one file or folder"})
+        resolved = []
+        for rel in paths:
+            try:
+                target, normalized = self._safe_path(root, rel)
+            except ValueError as exc:
+                return self.finish_json(400, {"status": "error", "error": "INVALID_PATH", "error_data": str(exc)})
+            if not target.exists():
+                return self.finish_json(404, {"status": "error", "error": "NOT_FOUND", "error_data": f"{normalized} was not found"})
+            resolved.append((target, normalized))
+        for target, normalized in resolved:
+            try:
+                if target.is_dir():
+                    shutil.rmtree(target)
+                else:
+                    target.unlink()
+            except OSError as exc:
+                return self.finish_json(500, {"status": "error", "error": "DELETE_FAILED", "error_data": f"{normalized}: {exc}"})
+            self._audit(auth_data, server_id, f"Deleted {normalized} via Mallard")
+        self.finish_json(200, {"status": "ok", "data": {"deleted": [n for _, n in resolved]}})
+
+
+class MallardFileUploadHandler(MallardFilesMixin):
+    def post(self, server_id: str):
+        auth_data, root = self._files_auth(server_id)
+        if auth_data is None:
+            return
+        try:
+            payload = orjson.loads(self.request.body or b"{}")
+        except Exception:
+            payload = None
+        if not isinstance(payload, dict):
+            return self.finish_json(400, {"status": "error", "error": "INVALID_JSON", "error_data": "Request body must be JSON"})
+        try:
+            parent, _ = self._safe_path(root, payload.get("parent", ""), allow_root=True)
+        except ValueError as exc:
+            return self.finish_json(400, {"status": "error", "error": "INVALID_PATH", "error_data": str(exc)})
+        name = payload.get("name")
+        if not isinstance(name, str) or not self.NAME_RE.match(name) or name in (".", ".."):
+            return self.finish_json(400, {"status": "error", "error": "INVALID_NAME", "error_data": "Enter a valid file name"})
+        if not parent.exists() or not parent.is_dir():
+            return self.finish_json(404, {"status": "error", "error": "PARENT_NOT_FOUND", "error_data": "Parent folder not found"})
+        target = (parent / name).resolve()
+        if root not in target.parents:
+            return self.finish_json(400, {"status": "error", "error": "INVALID_PATH", "error_data": "Path escapes the server directory"})
+        if target.exists():
+            return self.finish_json(409, {"status": "error", "error": "ALREADY_EXISTS", "error_data": "A file with that name already exists"})
+        raw_b64 = payload.get("data_base64")
+        if not isinstance(raw_b64, str):
+            return self.finish_json(400, {"status": "error", "error": "INVALID_UPLOAD", "error_data": "Missing file data"})
+        try:
+            data = base64.b64decode(raw_b64, validate=True)
+        except (binascii.Error, ValueError):
+            return self.finish_json(400, {"status": "error", "error": "INVALID_UPLOAD", "error_data": "File data is not valid base64"})
+        if len(data) > MAX_UPLOAD_BYTES:
+            return self.finish_json(413, {"status": "error", "error": "FILE_TOO_LARGE", "error_data": f"Uploads are limited to {MAX_UPLOAD_BYTES // (1024 * 1024)} MB in this stage"})
+        try:
+            if shutil.disk_usage(str(parent)).free < len(data) + 1024 * 1024:
+                return self.finish_json(507, {"status": "error", "error": "NO_SPACE", "error_data": "Not enough free disk space for this upload"})
+            target.write_bytes(data)
+        except OSError as exc:
+            return self.finish_json(500, {"status": "error", "error": "UPLOAD_FAILED", "error_data": str(exc)})
+        rel = target.relative_to(root).as_posix()
+        self._audit(auth_data, server_id, f"Uploaded {rel} ({len(data)} bytes) via Mallard")
+        self.finish_json(200, {"status": "ok", "data": self._entry(root, target)})
+
+
+class MallardHostHandler(MallardApiHandler):
+    def get(self, server_id: str):
+        auth_data = self.authenticate_user()
+        if not auth_data:
+            return
+        if not self._require_server(auth_data, server_id):
+            return
+        try:
+            server = self._server_data(auth_data, server_id)
+        except KeyError:
+            return self.finish_json(404, {"status": "error", "error": "SERVER_NOT_FOUND", "error_data": "Server not found"})
+        import psutil
+
+        def _safe(fn, default=None):
+            try:
+                return fn()
+            except Exception:
+                return default
+
+        vm = _safe(psutil.virtual_memory)
+        swap = _safe(psutil.swap_memory)
+        # psutil 5.9.5 disk_usage can raise SystemError on Python 3.14/Windows;
+        # the standard library shutil.disk_usage is reliable on every platform.
+        disk = _safe(lambda: shutil.disk_usage(os.path.abspath(server["path"])))
+        disk_total = getattr(disk, "total", None) if disk else None
+        disk_used = getattr(disk, "used", None) if disk else None
+        disk_free = getattr(disk, "free", None) if disk else None
+        disk_percent = (
+            round(disk_used / disk_total * 100, 1)
+            if disk_total and disk_used is not None
+            else None
+        )
+        dio = _safe(psutil.disk_io_counters)
+        net = _safe(psutil.net_io_counters)
+        freq = _safe(psutil.cpu_freq)
+        boot = _safe(psutil.boot_time, 0) or 0
+        stats = self._stats_payload(self._stats_for(server_id))
+        srv = self.controller.servers.get_server_obj_optional(server_id)
+        process_pid = None
+        if srv is not None and getattr(srv, "process", None) is not None:
+            process_pid = getattr(srv.process, "pid", None)
+        self.finish_json(
+            200,
+            {
+                "status": "ok",
+                "data": {
+                    "sampled_at": datetime.now().isoformat(),
+                    "host": {
+                        "cpu_percent": _safe(lambda: round(psutil.cpu_percent(interval=0.1), 2), 0),
+                        "cpu_cores_logical": _safe(psutil.cpu_count, None),
+                        "cpu_cores_physical": _safe(lambda: psutil.cpu_count(logical=False), None),
+                        "cpu_freq_mhz": round(freq.current, 0) if freq and getattr(freq, "current", None) else None,
+                        "load_avg": list(_safe(psutil.getloadavg, None) or []) or None,
+                        "mem_total": getattr(vm, "total", None),
+                        "mem_used": getattr(vm, "used", None),
+                        "mem_percent": getattr(vm, "percent", None),
+                        "swap_percent": getattr(swap, "percent", None),
+                        "disk_path": os.path.splitdrive(os.path.abspath(server["path"]))[0] + os.sep if os.name == "nt" else "/",
+                        "disk_total": disk_total,
+                        "disk_used": disk_used,
+                        "disk_free": disk_free,
+                        "disk_percent": disk_percent,
+                        "disk_read_bytes": getattr(dio, "read_bytes", None),
+                        "disk_write_bytes": getattr(dio, "write_bytes", None),
+                        "disk_read_count": getattr(dio, "read_count", None),
+                        "disk_write_count": getattr(dio, "write_count", None),
+                        "net_bytes_sent": getattr(net, "bytes_sent", None),
+                        "net_bytes_recv": getattr(net, "bytes_recv", None),
+                        "net_packets_sent": getattr(net, "packets_sent", None),
+                        "net_packets_recv": getattr(net, "packets_recv", None),
+                        "boot_time": datetime.fromtimestamp(boot).isoformat() if boot else None,
+                        "uptime_seconds": max(0, int(time.time() - boot)) if boot else None,
+                    },
+                    "process": {
+                        "server_id": server_id,
+                        "running": stats["running"],
+                        "pid": process_pid,
+                        "cpu_percent": stats["cpu"],
+                        "mem_bytes": stats["mem_bytes"],
+                        "mem_percent": stats["mem_percent"],
+                        "world_name": stats["world_name"],
+                    },
+                    "crafty": self._host_payload(),
+                },
+            },
+        )
+
+
+class MallardIntegrationsHandler(MallardApiHandler):
+    async def get(self, server_id: str):
+        auth_data = self.authenticate_user()
+        if not auth_data:
+            return
+        if not self._require_server(auth_data, server_id):
+            return
+        try:
+            server = self._server_data(auth_data, server_id)
+        except KeyError:
+            return self.finish_json(404, {"status": "error", "error": "SERVER_NOT_FOUND", "error_data": "Server not found"})
+        bridge_status = await get_bridge_provider().status(server_id)
+        plugins_dir = Path(server["path"]) / "plugins"
+        jars: list[str] = []
+        try:
+            if plugins_dir.is_dir():
+                jars = sorted(
+                    p.name[:120] for p in plugins_dir.iterdir() if p.is_file() and p.suffix.lower() == ".jar"
+                )[:200]
+        except OSError:
+            jars = []
+        plan_jars = [j for j in jars if "plan" in j.lower()]
+        spark_jars = [j for j in jars if "spark" in j.lower()]
+        self.finish_json(
+            200,
+            {
+                "status": "ok",
+                "data": {
+                    "server": {"id": server_id, "name": str(server.get("server_name") or "Server")},
+                    "bridge": bridge_status,
+                    "openmetrics": [
+                        {"name": "Crafty panel", "path": "/metrics/", "scope": "Signed-in session or API token"},
+                        {"name": "Host metrics", "path": "/metrics/host/", "scope": "Superuser session or full-access API token"},
+                        {"name": "Server metrics", "path": f"/metrics/servers/{server_id}/", "scope": "Session/API token with access to this server"},
+                    ],
+                    "plan": {
+                        "jar_detected": bool(plan_jars),
+                        "jars": plan_jars,
+                        "integrated": False,
+                        "reason": (
+                            f"Plugin jar detected ({', '.join(plan_jars)}); native Plan API adapter is scheduled for a later stage"
+                            if plan_jars
+                            else "No Plan plugin jar detected in the server plugins directory; native adapter is not active"
+                        ),
+                    },
+                    "spark": {
+                        "jar_detected": bool(spark_jars),
+                        "jars": spark_jars,
+                        "integrated": False,
+                        "reason": (
+                            f"spark jar detected ({', '.join(spark_jars)}); profiler workflow integration is scheduled for a later stage"
+                            if spark_jars
+                            else "No separate spark jar detected; Paper bundles spark profiling. Native spark report integration is not active in this stage"
+                        ),
+                    },
+                    "plugin_jars": jars,
+                },
+            },
+        )
+
+
 class MallardNotFoundHandler(MallardApiHandler):
     def get(self):
         self.finish_json(
@@ -1341,6 +1851,51 @@ def mallard_handlers(handler_args):
         (
             r"/api/v3/mallard/servers/([a-z0-9-]+)/players/action/?",
             MallardPlayersActionHandler,
+            handler_args,
+        ),
+        (
+            r"/api/v3/mallard/servers/([a-z0-9-]+)/files/?",
+            MallardFilesListHandler,
+            handler_args,
+        ),
+        (
+            r"/api/v3/mallard/servers/([a-z0-9-]+)/files/content/?",
+            MallardFileContentHandler,
+            handler_args,
+        ),
+        (
+            r"/api/v3/mallard/servers/([a-z0-9-]+)/files/save/?",
+            MallardFileSaveHandler,
+            handler_args,
+        ),
+        (
+            r"/api/v3/mallard/servers/([a-z0-9-]+)/files/create/?",
+            MallardFileCreateHandler,
+            handler_args,
+        ),
+        (
+            r"/api/v3/mallard/servers/([a-z0-9-]+)/files/rename/?",
+            MallardFileRenameHandler,
+            handler_args,
+        ),
+        (
+            r"/api/v3/mallard/servers/([a-z0-9-]+)/files/delete/?",
+            MallardFileDeleteHandler,
+            handler_args,
+        ),
+        (
+            r"/api/v3/mallard/servers/([a-z0-9-]+)/files/upload/?",
+            MallardFileUploadHandler,
+            handler_args,
+        ),
+        (
+            r"/api/v3/mallard/servers/([a-z0-9-]+)/host/?",
+            MallardHostHandler,
+            handler_args,
+        ),
+        (
+            r"/api/v3/mallard/servers/([a-z0-9-]+)/integrations/?",
+            MallardIntegrationsHandler,
             handler_args,
         ),
         (

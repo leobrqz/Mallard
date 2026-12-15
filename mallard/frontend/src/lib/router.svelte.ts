@@ -12,7 +12,7 @@ if (typeof window !== 'undefined') {
   window.addEventListener('popstate', sync);
 }
 
-export type Section = 'overview' | 'console' | 'players' | 'performance' | 'backups';
+export type Section = 'overview' | 'console' | 'players' | 'performance' | 'backups' | 'files' | 'host';
 
 export function navigate(to: string, opts: { replace?: boolean } = {}) {
   const url = new URL(to, window.location.origin);
@@ -38,7 +38,8 @@ export function parseRoute(path: string, search: string) {
   const query = new URLSearchParams(search);
   if (clean === '/' || clean === '') return { name: 'home' as const, query };
   if (clean === '/login') return { name: 'login' as const, query };
-  const m = clean.match(/^\/servers\/([a-z0-9-]+)\/(overview|console|players|performance|backups)\/?$/i);
+  if (clean === '/settings') return { name: 'settings' as const, query };
+  const m = clean.match(/^\/servers\/([a-z0-9-]+)\/(overview|console|players|performance|backups|files|host)\/?$/i);
   if (m) {
     const section = m[2].toLowerCase() as Section;
     return {
