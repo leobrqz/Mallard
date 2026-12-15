@@ -1,0 +1,22 @@
+PASS plugin requires auth 401 without token :: 401
+PASS plugin rejects wrong token 401 :: 401
+PASS plugin health ok :: {"status":"ok","version":"1"}
+PASS plugin rejects POST 405
+PASS plugin catalog contains real Paper/Bukkit commands :: (98, ['advancement', 'attribute', 'ban', 'ban-ip', 'banlist', 'bossbar', 'callback', 'clear', 'clone', 'damage', 'data', 'datapack'])
+PASS plugin returns real argument suggestions for gamemode :: [{'value': 'creative', 'detail': 'Completion for /gamemode'}]
+PASS backend reports enhanced mode with live plugin :: {'available': True, 'mode': 'enhanced', 'reason': 'Connected to local Mallard Bridge v1', 'provider': 'mallard-bridge-http'}
+PASS context merges real bridge catalogue commands :: 20
+PASS backend suggest endpoint proxies real bridge argument suggestions :: (200, '{"status":"ok","data":{"source":"bridge","suggestions":[{"value":"creative","detail":"Completion for /gamemode","source":"bridge"}]}}')
+PASS backend suggest endpoint proxies real plugin command prefix :: (200, '{"status":"ok","data":{"source":"bridge","suggestions":[{"value":"gamemode","detail":"/gamemode","source":"bridge"},{"value":"gamerule","detail":"/gamerule","so')
+PASS viewer logs-only still rejected 403 from suggest :: 403
+PASS Console UI shows Enhanced mode with real plugin :: Command input
+Local index · Paper 1.21.4
+Enhanced mode · Mallard Bridge
+2 players in sample
+PASS Real plugin suggestions appear in UI with BRIDGE origin (real Paper commands) :: (['gamemode', 'gamerule', 'defaultgamemode'], ['BRIDGE', 'BRIDGE', 'VANILLA'])
+PASS Real plugin tab-completion suggestions appear for gamemode args :: ['Alex', 'Steve', 'adventure', 'creative', 'spectator', 'survival']
+PASS Tab accepts real bridge suggestion :: 'gamemode Alex '
+PASS Command execution still uses normal Crafty path while bridge is live
+PASS no page errors in live bridge test
+
+TOTAL 17 PASS 17 FAIL 0

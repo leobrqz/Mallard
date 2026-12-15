@@ -25,6 +25,10 @@ import com.mallard.bridge.core.RawCommand;
 import com.mallard.bridge.core.SuggestRequest;
 import com.mallard.bridge.core.Suggestion;
 import com.mallard.bridge.core.SuggestionFilter;
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.ParseResults;
+import com.mojang.brigadier.StringReader;
+import com.mojang.brigadier.suggestion.Suggestions;
 import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandMap;
@@ -60,6 +64,7 @@ public final class BukkitCompletionSource implements BridgeCompletionSource {
     private final long tabCompleteTimeoutMs;
     private final boolean argumentCompletions;
     private volatile CommandCatalog snapshot = CommandCatalog.EMPTY;
+    private volatile int lastLoggedSize = -1;
 
     public BukkitCompletionSource(Plugin plugin, long tabCompleteTimeoutMs, boolean argumentCompletions) {
         this.plugin = plugin;
@@ -76,20 +81,20 @@ public final class BukkitCompletionSource implements BridgeCompletionSource {
                 return;
             }
             Map<String, Command> known = commandMap.getKnownCommands();
-            if (known == null || known.isEmpty()) {
-                snapshot = CommandCatalog.EMPTY;
-                return;
-            }
-            List<RawCommand> raw = new ArrayList<>(known.size());
-            for (Map.Entry<String, Command> entry : known.entrySet()) {
+            List<RawCommand> raw = new ArrayList<>(known == null ? 0 : known.size());
+            if (known != null) for (Map.Entry<String, Command> entry : known.entrySet()) {
                 String key = entry.getKey();
                 Command command = entry.getValue();
                 if (key == null || command == null) {
                     continue;
                 }
-                if (key.indexOf(':') >= 0) {
-                    // Namespaced keys (minecraft:give, bukkit:reload, plugin:cmd) are not plain console labels.
-                    continue;
+                // Paper 1.21 registers many Brigadier-backed commands only under
+                // namespaced keys (minecraft:gamemode, bukkit:reload, ...).
+                // Console users type the plain suffix, so expose that label.
+                String label = key;
+                int colon = label.indexOf(':');
+                if (colon >= 0) {
+                    label = label.substring(label.lastIndexOf(':') + 1);
                 }
                 String primary;
                 String description;
@@ -102,6 +107,10 @@ public final class BukkitCompletionSource implements BridgeCompletionSource {
                 if (primary == null) {
                     continue;
                 }
+                int primaryColon = primary.indexOf(':');
+                if (primaryColon >= 0) {
+                    primary = primary.substring(primary.lastIndexOf(':') + 1);
+                }
                 try {
                     description = command.getDescription();
                 } catch (Throwable ignored) {
@@ -112,9 +121,16 @@ public final class BukkitCompletionSource implements BridgeCompletionSource {
                 } catch (Throwable ignored) {
                     usage = null;
                 }
-                raw.add(new RawCommand(key, primary, description, usage));
+                raw.add(new RawCommand(label, primary, description, usage));
             }
+            int bukkitEntries = raw.size();
             snapshot = CatalogAssembler.assemble(raw);
+            int size = snapshot.commands().size();
+            if (size != lastLoggedSize) {
+                lastLoggedSize = size;
+                plugin.getLogger().info("Mallard Bridge command catalog refreshed: " + size
+                        + " labels from " + bukkitEntries + " registry entries");
+            }
         } catch (Throwable t) {
             plugin.getLogger().log(Level.WARNING,
                     "Mallard Bridge could not refresh command catalog (" + t.getClass().getSimpleName() + ")");
@@ -160,7 +176,80 @@ public final class BukkitCompletionSource implements BridgeCompletionSource {
         String prefix = parsed.partial();
         args.add(prefix);
         List<String> raw = completeOnMainThread(label, args);
+        if (raw.isEmpty()) {
+            raw = completeBrigadierOnMainThread(beforeCursor);
+        }
         return SuggestionFilter.completions(raw, prefix, label, MAX_SUGGESTIONS);
+    }
+
+    private static Object serverCommandDispatcher() throws Exception {
+        Object craftServer = Bukkit.getServer();
+        Object nmsServer = craftServer.getClass().getMethod("getServer").invoke(craftServer);
+        Object commands = nmsServer.getClass().getMethod("getCommands").invoke(nmsServer);
+        return commands.getClass().getMethod("getDispatcher").invoke(commands);
+    }
+
+    private static Object consoleCommandSourceStack() throws Exception {
+        Object craftServer = Bukkit.getServer();
+        Object nmsServer = craftServer.getClass().getMethod("getServer").invoke(craftServer);
+        return nmsServer.getClass().getMethod("createCommandSourceStack").invoke(nmsServer);
+    }
+
+    private List<String> completeBrigadierOnMainThread(String line) {
+        if (!plugin.isEnabled()) {
+            return List.of();
+        }
+        if (Bukkit.isPrimaryThread()) {
+            try {
+                return runBrigadierCompletion(line);
+            } catch (Throwable t) {
+                return List.of();
+            }
+        }
+        CompletableFuture<List<String>> future = new CompletableFuture<>();
+        try {
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                if (future.isDone()) {
+                    return;
+                }
+                try {
+                    future.complete(runBrigadierCompletion(line));
+                } catch (Throwable t) {
+                    future.complete(List.of());
+                }
+            });
+        } catch (Throwable t) {
+            return List.of();
+        }
+        try {
+            return future.get(tabCompleteTimeoutMs, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            future.cancel(false);
+            return List.of();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return List.of();
+        } catch (Exception e) {
+            return List.of();
+        }
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static List<String> runBrigadierCompletion(String line) throws Exception {
+        Object dispatcherObj = serverCommandDispatcher();
+        if (!(dispatcherObj instanceof CommandDispatcher dispatcher)) {
+            return List.of();
+        }
+        Object source = consoleCommandSourceStack();
+        ParseResults parsed = dispatcher.parse(new StringReader(line), source);
+        java.util.concurrent.CompletableFuture<?> future =
+                dispatcher.getCompletionSuggestions(parsed, line.length());
+        Suggestions suggestions = (Suggestions) future.get();
+        List<String> out = new ArrayList<>();
+        for (com.mojang.brigadier.suggestion.Suggestion suggestion : suggestions.getList()) {
+            out.add(suggestion.getText());
+        }
+        return out;
     }
 
     private List<String> completeOnMainThread(String label, List<String> args) {
@@ -212,6 +301,35 @@ public final class BukkitCompletionSource implements BridgeCompletionSource {
             return List.of();
         }
         Command command = known.get(label);
+        if (command == null) {
+            // Registered only under a namespaced key (e.g. minecraft:gamemode).
+            for (Map.Entry<String, Command> entry : known.entrySet()) {
+                String key = entry.getKey();
+                Command candidate = entry.getValue();
+                if (key == null || candidate == null) {
+                    continue;
+                }
+                int colon = key.indexOf(':');
+                String plainKey = colon >= 0 ? key.substring(key.lastIndexOf(':') + 1) : key;
+                String name;
+                try {
+                    name = candidate.getName();
+                } catch (Throwable ignored) {
+                    continue;
+                }
+                if (name == null) {
+                    continue;
+                }
+                int nameColon = name.indexOf(':');
+                if (nameColon >= 0) {
+                    name = name.substring(name.lastIndexOf(':') + 1);
+                }
+                if (plainKey.equalsIgnoreCase(label) || name.equalsIgnoreCase(label)) {
+                    command = candidate;
+                    break;
+                }
+            }
+        }
         if (command == null) {
             return List.of();
         }

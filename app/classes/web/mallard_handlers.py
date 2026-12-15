@@ -650,9 +650,20 @@ class MallardConsoleSuggestHandler(MallardApiHandler):
                     ),
                 },
             )
-        line = self.get_query_argument("line", "")[:512]
+        # Read raw query args (already URL-decoded by Tornado) instead of the
+        # HTML-sanitizing BaseHandler helper, which trims trailing spaces and
+        # would shift the completion cursor out of the current argument.
+        raw_args = self.request.query_arguments
+
+        def _raw_arg(name: str, default: str = "") -> str:
+            values = raw_args.get(name)
+            if not values:
+                return default
+            return values[-1].decode("utf-8", errors="replace")
+
+        line = _raw_arg("line")[:512]
         try:
-            cursor = int(self.get_query_argument("cursor", str(len(line))))
+            cursor = int(_raw_arg("cursor", str(len(line))))
         except ValueError:
             cursor = len(line)
         cursor = max(0, min(cursor, len(line)))
