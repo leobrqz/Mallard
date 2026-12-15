@@ -28,6 +28,7 @@ This document records design decisions and acceptance criteria. It does not desc
 | Web experience | New frontend | Build navigation, design system, dashboard, terminal input, command palette, metrics and mobile views. |
 | Data | Existing Crafty records and server directories | Preserve access to existing worlds and settings. Keep bounded metric history separate from operational records. |
 | Windows integration | Native tray entry point | Show panel and game health separately. Open the dashboard, view alerts and control the panel lifecycle. |
+| Automation and AI agents | New official CLI | Provide a very complete `mallard` command-line interface over the same authenticated backend and permission model so operators and AI agents can inspect, diagnose, create and manage everything the panel can: servers, status, telemetry, diagnostics, logs, players, commands, files, backups, schedules, plugins/worlds, security, users/roles, alerts and support workflows. |
 | Extensions | Local adapters | Connect Plan, spark and the optional Mallard Bridge through the backend. Keep credentials out of the browser. |
 
 Before replacing existing screens, inventory the selected Crafty release by user role and feature. Track the replacement page and an end-to-end test for each workflow, including less common administration and recovery actions. Preserve current workflows through the transition.
@@ -49,6 +50,7 @@ Before replacing existing screens, inventory the selected Crafty release by user
 | Application | Crafty 4 Python backend | Reuse authentication, authorization and server lifecycle logic. Use HTTP for bounded requests and WebSockets for live events. |
 | History | SQLite | Batch samples, aggregate older data and enforce time and storage limits. Keep the primary operations database responsive. |
 | Native code | Selective Rust | First candidates are the Windows tray, host sampling, log parsing and backup processing. Adopt only where a measured benefit or native integration justifies the extra build and maintenance cost. No parallel backend. |
+| Automation CLI | Official `mallard` CLI | First-class operator and AI-agent interface over the same authenticated backend/API and scoped permissions. Machine-readable JSON/JSONL output, stable exit codes, schema/help discovery, non-interactive safe defaults, structured errors and explicit confirmations for destructive actions; no permission bypass. Works on Windows and Linux. |
 | Paper companion | Optional Java plugin, Mallard Bridge | Retrieve version-specific command metadata and completions. Keep the ordinary console usable without the plugin. |
 
 The default deployment needs no Docker, Grafana, Prometheus server, Windows Exporter or other standalone metrics collector. Minecraft still requires a compatible Java runtime. Plan and spark features depend on the components available on the managed server.
@@ -75,6 +77,30 @@ Use Inter for the interface, tabular numerals for changing values and JetBrains 
 ### Windows tray
 
 Show a compact state summary that distinguishes a running panel from a running game. Provide Open Mallard, server status, recent alerts and explicit exit. Opening the panel uses the existing browser address. Closing a browser tab never stops Paper. Before an exit that would affect active servers, list affected servers, show player counts and require confirmation. Prevent duplicate instances. Keep Windows-specific code outside the cross-platform server core.
+
+### Command-line interface (CLI) — essential
+
+The official `mallard` CLI is an **essential product surface**, not an afterthought. It must be complete enough for both an operator at a terminal and an AI agent executing multi-step workflows without using the browser, and it must never bypass authentication, scoped permissions, confirmation rules or audit logging.
+
+**Invocation and configuration.** A single installed executable `mallard` (with `mallard --help`, per-command `--help`, and `--version`), usable on Windows and Linux. It targets a configured backend URL with either a signed-in session or an API token supplied via config/env/OS keychain/credential helper; credentials stay out of command arguments where possible, stdout/stderr, logs, shell history examples and committed files. Profiles/contexts allow switching between local and remote panels. Connection failures, expired credentials, disabled accounts, missing permissions and offline servers return explicit, actionable errors.
+
+**Machine-readable contract for agents.** Every read/write command supports a stable `--json` (and list/stream `--jsonl`/`--format json|table|plain`) contract with versioned schemas, `mallard schema`/`mallard commands` discovery, deterministic exit codes (success, usage, auth/permission, not found, conflict/offline, timeout, partial/unknown), non-interactive behavior when stdin is not a TTY, `--yes`/`--dry-run` for destructive operations, safe timeouts, pagination/cursors, and no decorative output contaminating JSON. Unknown or unavailable states are reported honestly (never fabricated zeros). Secrets and webhook/token values are redacted from all outputs and logs. Commands should be composable and idempotent where practical so agents can inspect state before acting and verify results afterward.
+
+**Required command coverage — everything the panel can do:**
+- **Panel/auth/config:** status/health/version, login/logout/session whoami, profiles/config, OpenMetrics endpoints, settings, integrations, retention/alert rules, support-log archive download.
+- **Servers:** list/inspect/status (online/offline/crashed/stale/unknown, players, version, world, TPS/MSPT/ping when bridge available), create/import/configure/update-center inspect/select source/apply update (guarded), clone/EULA where supported, start/stop/restart/kill with confirmations, delete with safeguards, lifecycle history.
+- **Diagnostics:** host and process metrics, performance timeline and retained ranges, live Paper telemetry, spark profiler start/status/reports, alert active/events/rules, log search/tail/follow and correlation, audit log, support diagnostics zip.
+- **Console and commands:** read logs/tail follow, search/severity filters, command completion/suggest, validate/execute commands on the normal authorized Crafty path with audit logging, command history; never discover suggestions by executing commands.
+- **Players:** online/known players, profiles, session history, playtime, 30-day activity, skins/reference data, Plan analytics when connected, ping via telemetry when available; Op/Deop/Kick/Ban/Unban with reasons/confirmations; whitelist/IP-ban and player management coverage wherever Crafty supports it.
+- **Files:** list/read/edit text safely (bounded sizes/UTF-8), create/rename/delete, upload/download, path traversal and binary protections, diffs/backups where applicable.
+- **Backups:** list policies/archives, create/edit/delete policies, run backups, stream/observe progress, download, restore only while stopped with strong confirmation, verify/rollback guidance.
+- **Schedules/tasks:** list/create/edit/toggle/run-now/delete for start/stop/restart/backup/command/cron/interval/reaction tasks.
+- **Worlds and plugins:** list worlds (size/type/default/last modified), list installed plugins with metadata/compatibility, search Modrinth, list versions, install/update/remove with SHA-512 verification, server-stopped enforcement, free-space checks, jar backup and rollback; backup-before-change rules.
+- **Security and access:** own API keys (list/create/issue token/delete with one-time secret output), TOTP enrollment/recovery/removal, passkey metadata/registration where supported, users list/create/enable/disable/delete, roles list/create/edit/delete with per-server permission masks, audit visibility, MFA-required settings.
+- **Webhooks/integrations/notifications:** webhook CRUD with write-only URL handling and redacted output, Discord test notification, Plan/spark/Mallard Bridge status and diagnostics, alert Discord configuration, notification rules.
+- **AI-agent workflows:** an agent must be able to run end-to-end playbooks such as create/start a server, wait for readiness, watch logs, investigate lag (performance + TPS/MSPT + alerts + spark + Plan/sessions + console correlation), execute or suggest commands, kick/ban with evidence, backup/restore safely, install/update plugins with rollback, inspect/repair permissions, and export structured reports — verifying state after every mutating step and stopping for explicit human confirmation on destructive or external-impact actions.
+
+**Safety and parity.** The CLI calls the same backend operations and authorization checks as the web UI/API; it must not use privileged local file/database shortcuts that bypass panel permissions unless explicitly operating in a documented local-owner recovery mode with audit. Destructive actions require `--yes`/explicit confirmation; the CLI refuses to silently stop/delete active servers or overwrite/restore backups. Secrets are write-only and never printed after creation except the intentional one-time token/recovery-code view; outputs are safe to paste into logs. Behavior, exit codes and output schemas are documented and covered by automated tests. A complete CLI is required before the product is considered complete.
 
 ## 5. Web console autocomplete
 
@@ -150,7 +176,7 @@ Provide 1-hour, 24-hour, 7-day, 30-day and custom ranges within retention. Use t
 | 3. Operational parity | Verify sign-in, role boundaries, server lifecycle, reconnects, live logs, files, schedules, backup and restore. Test the tray and browser close behavior on Windows and the shared backend on Linux. |
 | 4. Command completion | Compare the discovered catalogue against a test server's actual registrations. Cover vanilla, Paper, Bukkit and Brigadier plugins, aliases, permissions, slow providers, missing completers and bridge loss. Record p50 and p95 under log load. |
 | 5. Integrated monitoring | Complete the lag investigation workflow on one origin. Verify Plan and spark behavior, optional Prometheus scraping, local retention, Discord alerts and missing-data states. |
-| 6. Release readiness | Validate updates and rollback on copies. Compare host and browser costs separately against the baseline. Verify the package and matching source distribution on a clean system. |
+| 6. Release readiness | Validate updates and rollback on copies. Compare host and browser costs separately against the baseline. Verify the package and matching source distribution on a clean system. Verify the complete `mallard` CLI end to end on Windows and Linux: help/schema discovery, JSON/JSONL contracts, exit codes, permission isolation, secret redaction, confirmations, streaming logs and agent playbooks covering creation, diagnostics, players, commands and every management workflow. |
 
 Measure with the UI closed, idle, streaming logs, loading a long history and running a backup. Report host CPU, private and resident memory, disk reads and writes, storage growth, startup to usable UI, client responsiveness and game tick impact. Publish observed results separately from targets.
 
@@ -160,5 +186,6 @@ Measure with the UI closed, idle, streaming logs, loading a long history and run
 | --- | --- |
 | 2026-12-14 | Unified Crafty-based panel, fixed layouts, Linear-inspired interface, global palette and web console completion. |
 | 2026-12-15 | Mallard identity, English UI and documentation, Svelte 5, selective Rust, Windows tray, Plan and spark, optional Paper bridge. Remove Grafana and Docker from the deployment. Keep native Prometheus export only. |
+| 2026-12-15 | The complete `mallard` CLI is an essential product feature (operators and AI agents): full server creation/status/diagnostics/players/commands and management coverage over the same authenticated backend/permissions, with agent-friendly JSON/JSONL contracts, discovery, exit codes, confirmations and secret safety. |
 
 The exact upstream release and SHA, supported game and plugin version matrix, storage budgets and Rust component boundaries require verification during implementation. Record them here when selected. No live server changes, source import or release are part of this specification update.
