@@ -1,0 +1,63 @@
+PASS viewer GET update rejected 403 :: 403
+PASS viewer PATCH update rejected 403 :: 403
+PASS unauth apply rejected 403 :: 403
+PASS GET update exposes real cached jar catalog :: (['mc_java_servers', 'mc_java_proxies'], 71)
+PASS GET update exposes real executable and initial source state :: {'executable': 'server.jar', 'has_update_url': False, 'update_watcher': False, 'selected': None}
+PASS unknown field rejected 400 :: (400, '{"status":"error","error":"INVALID_UPDATE_REQUEST","error_data":"Unknown field(s): bogus"}')
+PASS non-boolean watcher rejected 400 :: (400, '{"status":"error","error":"INVALID_UPDATE_REQUEST","error_data":"update_watcher must be true or false"}')
+PASS incomplete build selection rejected 400 :: (400, '{"status":"error","error":"INVALID_UPDATE_REQUEST","error_data":"category, type and version must be sent together"}')
+PASS unknown version rejected 400 :: (400, '{"status":"error","error":"INVALID_UPDATE_BUILD","error_data":"Selected build is not available in the local jar cache. R')
+PASS non-https custom URL rejected 400 :: (400, '{"status":"error","error":"INVALID_UPDATE_URL","error_data":"Update URL must start with https:// and include a host"}')
+PASS URL with whitespace rejected 400 :: (400, '{"status":"error","error":"INVALID_UPDATE_REQUEST","error_data":"Update URL cannot contain spaces or control characters"')
+PASS selection + custom URL rejected 400 :: (400, '{"status":"error","error":"INVALID_UPDATE_REQUEST","error_data":"Choose a cached build or set a custom update URL, not b')
+PASS apply without update URL rejected 400 :: (400, '{"status":"error","error":"NO_UPDATE_URL","error_data":"Choose a server build or set a valid HTTPS update URL before app')
+PASS temporary config-user created for superuser guard test :: (201, '{"status":"ok","data":{"user_id":"6"}}')
+PASS config user can sign in :: 200
+PASS config non-superuser can read update center :: (200, '{"status":"ok","data":{"server":{"id":"6063880d-1ff5-4616-95ac-601fd7c190da","name":"Survival","type')
+PASS config non-superuser can toggle watcher :: (200, '{"status":"ok","data":{"server":{"id":"6063880d-1ff5-4616-95ac-601fd7c190da","name":"Survival","type":"minecraft-java","')
+PASS config non-superuser custom URL rejected 403 :: (403, '{"status":"error","error":"NOT_AUTHORIZED","error_data":"Only superusers can set a custom update URL"}')
+PASS Config links to Mallard Update center page :: Update center
+Survival
+No update source
+
+Executable update source, watcher schedule and controlled jar replacement · every change is authorized by the backend and recorded in Craft
+PASS Update page shows real cached categories and versions
+PASS Initial source-empty state disables apply and explains why
+PASS Watcher starts disabled for this server
+PASS Saving build selection is enabled after changing selects
+PASS UI saves real Paper 1.21.4 source and masks URL :: Update center
+Survival
+Watcher off
+
+Executable update source, watcher schedule and controlled jar replacement · every change is authorized by the backend and recorded in Crafty's audit log
+
+Server config
+Legacy update center
+Executable
+Server type
+minecraft-ja
+PASS Backend persists big-bucket URL for Paper 1.21.4 :: {'executable_update_url': 'https://jars.arcadiatech.org/paper/1.21.4/paper.jar', 'update_watcher': False}
+PASS UI enables watcher and shows stored source
+PASS Apply button enabled when source and backup policy exist
+PASS Apply confirmation names server, executable, source and player impact :: Apply executable update to Survival?
+
+Target · Survival
+
+Crafty first backs up the server with its default backup policy, stops the server if needed, downloads the update over HTTPS into the executable file, then restart
+PASS Cancelling apply leaves update not queued
+PASS Custom non-HTTPS URL shows inline error
+PASS Superuser custom URL saves and is masked as custom source :: Update center
+Survival
+Up to date
+
+Executable update source, watcher schedule and controlled jar replacement · every change is authorized by the backend and recorded in Crafty's audit log
+
+Server conf
+PASS Clearing custom URL restores source-empty state and disables apply
+PASS Watcher disabled restores original server settings :: {'executable_update_url': '', 'update_watcher': False}
+PASS mobile Update center no horizontal overflow :: {'sw': 390, 'iw': 390}
+PASS Viewer sees honest restricted state on Update center
+PASS no page errors in update center test
+PASS temporary config user and role cleaned up
+
+TOTAL 37 PASS 37 FAIL 0

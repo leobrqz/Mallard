@@ -12,7 +12,7 @@ if (typeof window !== 'undefined') {
   window.addEventListener('popstate', sync);
 }
 
-export type Section = 'overview' | 'console' | 'players' | 'performance' | 'backups' | 'files' | 'host' | 'schedules' | 'config' | 'webhooks';
+export type Section = 'overview' | 'console' | 'players' | 'performance' | 'backups' | 'files' | 'host' | 'schedules' | 'config' | 'update' | 'webhooks';
 
 export function navigate(to: string, opts: { replace?: boolean } = {}) {
   const url = new URL(to, window.location.origin);
@@ -41,7 +41,7 @@ export function parseRoute(path: string, search: string) {
   if (clean === '/settings') return { name: 'settings' as const, query };
   if (clean === '/settings/access') return { name: 'access' as const, query };
   if (clean === '/settings/audit') return { name: 'audit' as const, query };
-  const m = clean.match(/^\/servers\/([a-z0-9-]+)\/(overview|console|players|performance|backups|files|host|schedules|config|webhooks)\/?$/i);
+  const m = clean.match(/^\/servers\/([a-z0-9-]+)\/(overview|console|players|performance|backups|files|host|schedules|config|update|webhooks)\/?$/i);
   if (m) {
     const section = m[2].toLowerCase() as Section;
     return {

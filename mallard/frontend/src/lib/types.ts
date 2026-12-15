@@ -321,6 +321,40 @@ export interface AccessData {
   session_user_id: string;
 }
 
+export interface UpdateTypeOption {
+  id: string;
+  versions: string[];
+  count: number;
+}
+
+export interface UpdateCategoryOption {
+  id: string;
+  label: string;
+  types: UpdateTypeOption[];
+}
+
+export interface UpdateData {
+  server: ServerRow;
+  permissions: Permissions;
+  superuser: boolean;
+  server_type: string;
+  executable: string;
+  update_watcher: boolean;
+  update_available: boolean;
+  updating: boolean;
+  has_update_url: boolean;
+  update_url_masked: string;
+  update_url: string | null;
+  selected: { category: string; type: string; version: string } | null;
+  categories: UpdateCategoryOption[];
+  cache_last_refreshed: string | null;
+  has_backup_policy: boolean;
+  next_check: string | null;
+  online: number;
+  running: boolean;
+  saved?: boolean;
+}
+
 export interface IntegrationsData {
   server: { id: string; name: string };
   bridge: BridgeStatus;

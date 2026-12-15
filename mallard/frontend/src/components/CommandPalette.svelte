@@ -15,6 +15,7 @@
     LogOut,
     Moon,
     Play,
+    RefreshCw,
     RotateCcw,
     Search,
     Server,
@@ -436,6 +437,15 @@
         icon: SettingsIcon,
         target: activeServer.name,
         action: () => go(`/mallard/servers/${activeServer.id}/config`)
+      });
+      items.push({
+        id: 'page-update',
+        title: 'Go to Update center',
+        subtitle: activeServer.permissions?.config ? 'Executable update source, watcher and controlled jar updates' : 'Requires the Config permission',
+        group: 'Navigate',
+        icon: RefreshCw,
+        target: activeServer.name,
+        action: () => go(`/mallard/servers/${activeServer.id}/update`)
       });
       items.push({
         id: 'page-webhooks',

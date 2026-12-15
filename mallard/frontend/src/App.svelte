@@ -11,6 +11,7 @@
   import Host from './components/Host.svelte';
   import Schedules from './components/Schedules.svelte';
   import Config from './components/Config.svelte';
+  import Update from './components/Update.svelte';
   import Webhooks from './components/Webhooks.svelte';
   import Access from './components/Access.svelte';
   import Audit from './components/Audit.svelte';
@@ -131,7 +132,7 @@
   <Shell
     {me}
     {activeServer}
-    page={route.name === 'overview' || route.name === 'console' || route.name === 'players' || route.name === 'performance' || route.name === 'backups' || route.name === 'files' || route.name === 'host' || route.name === 'schedules' || route.name === 'config' || route.name === 'webhooks' || route.name === 'settings' || route.name === 'access' || route.name === 'audit' || route.name === 'notfound' ? route.name : 'home'}
+    page={route.name === 'overview' || route.name === 'console' || route.name === 'players' || route.name === 'performance' || route.name === 'backups' || route.name === 'files' || route.name === 'host' || route.name === 'schedules' || route.name === 'config' || route.name === 'update' || route.name === 'webhooks' || route.name === 'settings' || route.name === 'access' || route.name === 'audit' || route.name === 'notfound' ? route.name : 'home'}
     onLogout={handleLogout}
   >
     {#if route.name === 'overview' && activeServer}
@@ -159,6 +160,8 @@
       <Schedules server={activeServer} serverId={activeServer.id} onRefresh={refreshMe} />
     {:else if route.name === 'config' && activeServer}
       <Config {me} server={activeServer} serverId={activeServer.id} onRefresh={refreshMe} />
+    {:else if route.name === 'update' && activeServer}
+      <Update server={activeServer} serverId={activeServer.id} onRefresh={refreshMe} />
     {:else if route.name === 'webhooks' && activeServer}
       <Webhooks server={activeServer} serverId={activeServer.id} onRefresh={refreshMe} />
     {:else if route.name === 'access'}

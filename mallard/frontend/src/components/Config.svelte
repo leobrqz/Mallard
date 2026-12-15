@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import {
     AlertTriangle,
-    ExternalLink,
+    ArrowUpCircle,
     Info,
     LoaderCircle,
     LockKeyhole,
@@ -12,6 +12,7 @@
     SlidersHorizontal
   } from '@lucide/svelte';
   import { apiV2, ApiError } from '../lib/api';
+  import { navigate } from '../lib/router.svelte';
   import { toast } from '../lib/ui.svelte';
   import type { ServerRow } from '../lib/types';
 
@@ -143,7 +144,7 @@
       </div>
       <div class="head-actions">
         <button class="icon-btn" onclick={() => load(true)} aria-label="Reload configuration" title="Reload"><RefreshCw size={15} class={loading ? 'spin' : ''} /></button>
-        <button class="btn" onclick={() => window.location.assign(`/panel/server_update_center?id=${serverId}`)}><ExternalLink size={12} /> Update center</button>
+        <button class="btn" onclick={() => navigate(`/mallard/servers/${serverId}/update`)}><ArrowUpCircle size={12} /> Update center</button>
       </div>
     </header>
 
@@ -237,7 +238,7 @@
           </div>
         {/if}
       </form>
-      <p class="footer-note">Update center, executable source URL and advanced ping mode presets remain in the preserved Crafty page. Actions performed here are recorded in Crafty's audit log.</p>
+      <p class="footer-note">Executable update source, watcher scheduling and update application live in the <button class="inline-link" onclick={() => navigate(`/mallard/servers/${serverId}/update`)}>Update center</button>; the preserved Crafty page remains linked there. Actions performed here are recorded in Crafty's audit log.</p>
     {/if}
   </div>
 </div>
@@ -278,6 +279,7 @@
   .form-error { display: flex; align-items: flex-start; gap: 6px; padding: 8px 9px; border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent); border-radius: 6px; background: var(--danger-soft); color: var(--danger); font-size: 12px; margin-bottom: 12px; }
   .actions-bar { display: flex; justify-content: flex-end; gap: 8px; }
   .footer-note { margin: 16px 0 0; padding-top: 12px; border-top: 1px solid var(--border); color: var(--faint); font-size: 11px; line-height: 1.5; }
+  .inline-link { border: none; background: none; padding: 0; color: var(--accent-bright); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
   .state { margin: 44px auto; max-width: 420px; display: grid; justify-items: center; text-align: center; gap: 7px; color: var(--muted); }
   .state h2 { font-size: 16px; margin-top: 4px; }
   .state p { margin: 0 0 8px; font-size: 13px; line-height: 1.55; }

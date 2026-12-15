@@ -2303,6 +2303,446 @@ class MallardAccessHandler(MallardApiHandler):
         )
 
 
+class MallardUpdateHandler(MallardApiHandler):
+    """Update Center: inspect periodic executable update state, select a cached
+    big-bucket build, toggle the watcher and (superuser) set a custom HTTPS
+    update URL. All mutations require CONFIG and are audit-logged."""
+
+    CATEGORY_LABELS = {
+        "mc_java_servers": "Minecraft Java servers",
+        "mc_java_proxies": "Minecraft Java proxies",
+    }
+
+    def _update_auth(self, server_id: str):
+        auth_data = self.authenticate_user()
+        if not auth_data:
+            return None, None
+        if not self._require_server(auth_data, server_id):
+            return None, None
+        perms = self._server_perms(auth_data, server_id)
+        if not perms.get("config"):
+            self.finish_json(
+                403,
+                {
+                    "status": "error",
+                    "error": "NOT_AUTHORIZED",
+                    "error_data": self.helper.translation.translate(
+                        "validators", "insufficientPerms", auth_data[4]["lang"]
+                    ),
+                },
+            )
+            return None, None
+        return auth_data, perms
+
+    @staticmethod
+    def _mask_update_url(url: str) -> str:
+        if not url:
+            return ""
+        try:
+            parsed = urlparse(url)
+            host = parsed.hostname or ""
+            if parsed.port:
+                host = f"{host}:{parsed.port}"
+            tail = "/…" if (parsed.path or parsed.query) else ""
+            return f"{parsed.scheme}://{host}{tail}"
+        except Exception:
+            return "configured"
+
+    def _bucket_data(self):
+        try:
+            data = self.controller.big_bucket.get_bucket_data() or {}
+            return data if isinstance(data, dict) else {}
+        except Exception as exc:
+            logger.debug("Mallard update cache read failed: %s", exc)
+            return {}
+
+    def _bucket_categories(self, data: dict) -> list[dict]:
+        categories = []
+        for cat_id, cat in data.items():
+            if not isinstance(cat, dict):
+                continue
+            type_rows = []
+            for type_id, type_data in (cat.get("types") or {}).items():
+                if not isinstance(type_data, dict):
+                    continue
+                version_names = [str(v) for v in (type_data.get("versions") or {}).keys()]
+                type_rows.append(
+                    {
+                        "id": str(type_id),
+                        "versions": version_names,
+                        "count": len(version_names),
+                    }
+                )
+            categories.append(
+                {
+                    "id": str(cat_id),
+                    "label": self.CATEGORY_LABELS.get(
+                        str(cat_id), str(cat_id).replace("_", " ").title()
+                    ),
+                    "types": type_rows,
+                }
+            )
+        return categories
+
+    def _selected_build(self, url: str, data: dict):
+        if not url:
+            return None
+        for cat_id, cat in data.items():
+            if not isinstance(cat, dict):
+                continue
+            for type_id, type_data in (cat.get("types") or {}).items():
+                if not isinstance(type_data, dict):
+                    continue
+                for version, info in (type_data.get("versions") or {}).items():
+                    if not isinstance(info, dict):
+                        continue
+                    candidate = info.get("url")
+                    if isinstance(candidate, list):
+                        candidate = candidate[0] if candidate else ""
+                    if candidate == url:
+                        return {
+                            "category": str(cat_id),
+                            "type": str(type_id),
+                            "version": str(version),
+                        }
+        return None
+
+    def _update_state(self, auth_data, server_id: str, perms: dict) -> dict:
+        server = self._server_data(auth_data, server_id)
+        server_obj = self.controller.servers.get_server_obj(server_id)
+        svr = self.controller.servers.get_server_instance_by_id(server_id)
+        url = str(getattr(server_obj, "executable_update_url", "") or "")
+        data = self._bucket_data()
+        superuser = bool(self.is_superuser(auth_data))
+        try:
+            updating = bool(svr.check_update())
+        except Exception:
+            updating = False
+        if bool(getattr(svr, "updating", False)):
+            updating = True
+        try:
+            available = bool(svr.update_manager.update_available)
+        except Exception:
+            available = False
+        try:
+            has_backup_policy = len(
+                self.controller.management.get_backups_by_server(server_id, True)
+            ) > 0
+        except Exception:
+            has_backup_policy = False
+        next_check = None
+        if bool(getattr(server_obj, "update_watcher", False)):
+            try:
+                job = svr.server_scheduler.get_job(f"{server_id}_update_watcher")
+                if job is not None and getattr(job, "next_run_time", None):
+                    next_check = _iso(job.next_run_time)
+            except Exception:
+                next_check = None
+        last_refreshed = None
+        try:
+            cache_path = self.helper.big_bucket_minecraft_cache
+            with open(cache_path, "r", encoding="utf-8") as cache_file:
+                last_refreshed = str(json.load(cache_file).get("last_refreshed") or "") or None
+        except Exception:
+            last_refreshed = None
+        row = self._server_row(auth_data, server, with_perms=False)
+        return {
+            "server": row,
+            "permissions": perms,
+            "superuser": superuser,
+            "server_type": str(server.get("type") or "unknown"),
+            "executable": str(getattr(server_obj, "executable", "") or ""),
+            "update_watcher": bool(getattr(server_obj, "update_watcher", False)),
+            "update_available": available,
+            "updating": updating,
+            "has_update_url": bool(url),
+            "update_url_masked": self._mask_update_url(url),
+            "update_url": url if superuser else None,
+            "selected": self._selected_build(url, data),
+            "categories": self._bucket_categories(data),
+            "cache_last_refreshed": last_refreshed,
+            "has_backup_policy": has_backup_policy,
+            "next_check": next_check,
+            "online": int(row.get("online") or 0),
+            "running": bool(row.get("running")),
+        }
+
+    def get(self, server_id: str):
+        auth_data, perms = self._update_auth(server_id)
+        if auth_data is None:
+            return
+        try:
+            payload = self._update_state(auth_data, server_id, perms)
+        except KeyError:
+            return self.finish_json(
+                404,
+                {"status": "error", "error": "SERVER_NOT_FOUND", "error_data": "Server not found"},
+            )
+        self.finish_json(200, {"status": "ok", "data": payload})
+
+    def patch(self, server_id: str):
+        auth_data, perms = self._update_auth(server_id)
+        if auth_data is None:
+            return
+        try:
+            payload = orjson.loads(self.request.body or b"{}")
+        except Exception:
+            payload = None
+        if not isinstance(payload, dict) or not payload:
+            return self.finish_json(
+                400,
+                {
+                    "status": "error",
+                    "error": "INVALID_UPDATE_REQUEST",
+                    "error_data": "Request body must be a non-empty JSON object",
+                },
+            )
+        allowed = {
+            "category",
+            "type",
+            "version",
+            "update_watcher",
+            "executable_update_url",
+        }
+        unknown = sorted(set(payload.keys()) - allowed)
+        if unknown:
+            return self.finish_json(
+                400,
+                {
+                    "status": "error",
+                    "error": "INVALID_UPDATE_REQUEST",
+                    "error_data": f"Unknown field(s): {', '.join(unknown)}",
+                },
+            )
+        if "update_watcher" in payload and not isinstance(
+            payload.get("update_watcher"), bool
+        ):
+            return self.finish_json(
+                400,
+                {
+                    "status": "error",
+                    "error": "INVALID_UPDATE_REQUEST",
+                    "error_data": "update_watcher must be true or false",
+                },
+            )
+        selection_keys = {"category", "type", "version"} & set(payload.keys())
+        if selection_keys and "executable_update_url" in payload:
+            return self.finish_json(
+                400,
+                {
+                    "status": "error",
+                    "error": "INVALID_UPDATE_REQUEST",
+                    "error_data": "Choose a cached build or set a custom update URL, not both",
+                },
+            )
+        new_url = None
+        change_notes: list[str] = []
+        if selection_keys:
+            if selection_keys != {"category", "type", "version"}:
+                return self.finish_json(
+                    400,
+                    {
+                        "status": "error",
+                        "error": "INVALID_UPDATE_REQUEST",
+                        "error_data": "category, type and version must be sent together",
+                    },
+                )
+            cat = payload.get("category")
+            jar_type = payload.get("type")
+            version = payload.get("version")
+            if not all(
+                isinstance(v, str) and v and len(v) <= 128
+                for v in (cat, jar_type, version)
+            ):
+                return self.finish_json(
+                    400,
+                    {
+                        "status": "error",
+                        "error": "INVALID_UPDATE_REQUEST",
+                        "error_data": "Select a valid server build from the jar cache",
+                    },
+                )
+            data = self._bucket_data()
+            try:
+                info = data[cat]["types"][jar_type]["versions"][version]
+                candidate = info.get("url")
+                if isinstance(candidate, list):
+                    candidate = candidate[0] if candidate else ""
+            except Exception:
+                candidate = None
+            parsed = urlparse(candidate) if isinstance(candidate, str) else None
+            if not isinstance(candidate, str) or not parsed or parsed.scheme != "https" or not parsed.netloc:
+                return self.finish_json(
+                    400,
+                    {
+                        "status": "error",
+                        "error": "INVALID_UPDATE_BUILD",
+                        "error_data": "Selected build is not available in the local jar cache. Refresh the jar cache or choose another build.",
+                    },
+                )
+            new_url = candidate
+            change_notes.append(f"selected {jar_type} {version}")
+        if "executable_update_url" in payload:
+            if not self.is_superuser(auth_data):
+                return self.finish_json(
+                    403,
+                    {
+                        "status": "error",
+                        "error": "NOT_AUTHORIZED",
+                        "error_data": "Only superusers can set a custom update URL",
+                    },
+                )
+            custom = payload.get("executable_update_url")
+            if not isinstance(custom, str) or len(custom) > 2048:
+                return self.finish_json(
+                    400,
+                    {
+                        "status": "error",
+                        "error": "INVALID_UPDATE_REQUEST",
+                        "error_data": "Update URL must be a single HTTPS URL up to 2048 characters",
+                    },
+                )
+            custom = custom.strip()
+            if custom:
+                if re.search(r"\s", custom):
+                    return self.finish_json(
+                        400,
+                        {
+                            "status": "error",
+                            "error": "INVALID_UPDATE_REQUEST",
+                            "error_data": "Update URL cannot contain spaces or control characters",
+                        },
+                    )
+                parsed = urlparse(custom)
+                if parsed.scheme != "https" or not parsed.hostname:
+                    return self.finish_json(
+                        400,
+                        {
+                            "status": "error",
+                            "error": "INVALID_UPDATE_URL",
+                            "error_data": "Update URL must start with https:// and include a host",
+                        },
+                    )
+            new_url = custom
+            change_notes.append("set custom update URL" if custom else "cleared update URL")
+        server_obj = self.controller.servers.get_server_obj(server_id)
+        if new_url is not None:
+            server_obj.executable_update_url = new_url
+        if "update_watcher" in payload:
+            server_obj.update_watcher = bool(payload["update_watcher"])
+            change_notes.append(
+                "enabled update watcher" if server_obj.update_watcher else "disabled update watcher"
+            )
+        self.controller.servers.update_server(server_obj)
+        svr = self.controller.servers.get_server_instance_by_id(server_id)
+        try:
+            svr.update_manager.check_server_version(svr.settings)
+        except Exception as exc:
+            logger.debug("Mallard update version check failed: %s", exc)
+        self.controller.management.add_to_audit_log(
+            auth_data[4]["user_id"],
+            f"updated update center settings ({'; '.join(change_notes) or 'no changes'}) via Mallard",
+            server_id=server_id,
+            source_ip=self.get_remote_ip(),
+        )
+        try:
+            payload_out = self._update_state(auth_data, server_id, perms)
+            payload_out["saved"] = True
+        except Exception:
+            payload_out = {"saved": True}
+        self.finish_json(200, {"status": "ok", "data": payload_out})
+
+
+class MallardUpdateApplyHandler(MallardApiHandler):
+    def post(self, server_id: str):
+        auth_data = self.authenticate_user()
+        if not auth_data:
+            return
+        if not self._require_server(auth_data, server_id):
+            return
+        perms = self._server_perms(auth_data, server_id)
+        if not perms.get("config"):
+            return self.finish_json(
+                403,
+                {
+                    "status": "error",
+                    "error": "NOT_AUTHORIZED",
+                    "error_data": self.helper.translation.translate(
+                        "validators", "insufficientPerms", auth_data[4]["lang"]
+                    ),
+                },
+            )
+        try:
+            server = self._server_data(auth_data, server_id)
+        except KeyError:
+            return self.finish_json(
+                404,
+                {"status": "error", "error": "SERVER_NOT_FOUND", "error_data": "Server not found"},
+            )
+        if str(server.get("type") or "") != "minecraft-java":
+            return self.finish_json(
+                400,
+                {
+                    "status": "error",
+                    "error": "UNSUPPORTED_UPDATE",
+                    "error_data": "Automatic executable updates in Mallard are wired for Minecraft Java servers. Use the preserved Update Center for other server types.",
+                },
+            )
+        server_obj = self.controller.servers.get_server_obj(server_id)
+        url = str(getattr(server_obj, "executable_update_url", "") or "")
+        parsed = urlparse(url) if url else None
+        if not parsed or parsed.scheme != "https" or not parsed.hostname:
+            return self.finish_json(
+                400,
+                {
+                    "status": "error",
+                    "error": "NO_UPDATE_URL",
+                    "error_data": "Choose a server build or set a valid HTTPS update URL before applying an update.",
+                },
+            )
+        svr = self.controller.servers.get_server_instance_by_id(server_id)
+        try:
+            updating = bool(svr.check_update())
+        except Exception:
+            updating = False
+        if bool(getattr(svr, "updating", False)):
+            updating = True
+        if updating:
+            return self.finish_json(
+                409,
+                {
+                    "status": "error",
+                    "error": "UPDATE_IN_PROGRESS",
+                    "error_data": "An executable update is already in progress for this server.",
+                },
+            )
+        try:
+            has_policy = len(
+                self.controller.management.get_backups_by_server(server_id, True)
+            ) > 0
+        except Exception:
+            has_policy = False
+        if not has_policy:
+            return self.finish_json(
+                409,
+                {
+                    "status": "error",
+                    "error": "NO_BACKUP_POLICY",
+                    "error_data": "Crafty backs up the server before replacing its executable. Add an enabled backup policy first.",
+                },
+            )
+        self.controller.management.send_command(
+            auth_data[4]["user_id"],
+            server_id,
+            self.get_remote_ip(),
+            "update_executable",
+        )
+        self.finish_json(
+            200,
+            {"status": "ok", "data": {"queued": True, "action": "update_executable"}},
+        )
+
+
 class MallardNotFoundHandler(MallardApiHandler):
     def get(self):
         self.finish_json(
@@ -2544,6 +2984,16 @@ def mallard_handlers(handler_args):
         (
             r"/api/v3/mallard/servers/([a-z0-9-]+)/actions/([a-z_]+)/?",
             MallardActionHandler,
+            handler_args,
+        ),
+        (
+            r"/api/v3/mallard/servers/([a-z0-9-]+)/update/?",
+            MallardUpdateHandler,
+            handler_args,
+        ),
+        (
+            r"/api/v3/mallard/servers/([a-z0-9-]+)/update/apply/?",
+            MallardUpdateApplyHandler,
             handler_args,
         ),
         (r"/api/v3/mallard/.*", MallardNotFoundHandler, handler_args),
