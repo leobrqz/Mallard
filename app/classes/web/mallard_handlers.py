@@ -10,12 +10,15 @@ from __future__ import annotations
 import base64
 import binascii
 import html
+import io
 import json
 import logging
 import os
+import platform
 import re
 import shutil
 import time
+import zipfile
 import typing as t
 import uuid
 from datetime import datetime
@@ -4222,6 +4225,130 @@ class MallardSecurityHandler(MallardApiHandler):
         )
 
 
+class MallardSupportLogsHandler(MallardApiHandler):
+    """Build a bounded support-log zip on demand without blocking on timers.
+
+    Mirrors Crafty's support bundle intent (Crafty logs, server logs the caller
+    may read, runtime summary and thread names) while keeping each included
+    file tailed/size-capped and never including configuration secrets.
+    """
+
+    MAX_ARCHIVE_BYTES = 35 * 1024 * 1024
+    MAX_FILE_BYTES = 4 * 1024 * 1024
+
+    @staticmethod
+    def _tail_bytes(path: Path, limit: int) -> bytes:
+        try:
+            size = path.stat().st_size
+            with open(path, "rb") as handle:
+                if size > limit:
+                    handle.seek(size - limit)
+                return handle.read(limit)
+        except OSError:
+            return b""
+
+    def get(self):
+        auth_data = self.authenticate_user()
+        if not auth_data:
+            return
+        allowed = bool(self.is_superuser(auth_data)) or bool(
+            self.helper.get_setting("general_user_log_access", False)
+        )
+        if not allowed:
+            return self.finish_json(
+                403,
+                {
+                    "status": "error",
+                    "error": "NOT_AUTHORIZED",
+                    "error_data": "Support log download requires a superuser session or general log access",
+                },
+            )
+        project_root = Path(self.controller.project_root)
+        buffer = io.BytesIO()
+        total = 0
+        included: list[str] = []
+        with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            def add_entry(name: str, data: bytes) -> None:
+                nonlocal total
+                if total + len(data) > self.MAX_ARCHIVE_BYTES:
+                    return
+                archive.writestr(name, data)
+                included.append(name)
+                total += len(data)
+
+            sys_info = (
+                f"Mallard support logs\n"
+                f"Crafty {self.helper.get_version_string()}\n"
+                f"OS: {platform.system()} {platform.platform()}\n"
+                f"Created: {datetime.now().isoformat(timespec='seconds')}\n"
+                f"Note: log files are tailed to bounded sizes; configuration secrets are excluded.\n"
+            )
+            add_entry("crafty_sys_info.txt", sys_info.encode("utf-8"))
+            thread_dump = ""
+            import threading
+
+            for thread in threading.enumerate():
+                thread_dump += f"Name: {thread.name}\tIdentifier: {thread.ident}\tNative: {thread.native_id}\n"
+            add_entry("crafty_thread_dump.txt", thread_dump.encode("utf-8"))
+
+            logs_dir = project_root / "logs"
+            try:
+                log_files = sorted(
+                    p for p in logs_dir.iterdir() if p.is_file() and p.suffix.lower() in (".log", ".txt")
+                )[:24]
+            except OSError:
+                log_files = []
+            for log_file in log_files:
+                data = self._tail_bytes(log_file, self.MAX_FILE_BYTES)
+                if data:
+                    add_entry(f"logs/{log_file.name}", data)
+
+            allowed_ids = self._authorized_ids(auth_data)
+            superuser = bool(self.is_superuser(auth_data))
+            try:
+                defined = list(self.controller.servers.get_all_defined_servers())
+            except Exception:
+                defined = []
+            for server in defined[:50]:
+                server_id = str(server.get("server_id") or "")
+                if not server_id:
+                    continue
+                if not superuser:
+                    if server_id not in allowed_ids:
+                        continue
+                    if not self._server_perms(auth_data, server_id).get("logs"):
+                        continue
+                try:
+                    log_path = self.helper.resolve_log_path(
+                        Path(server["path"], server.get("log_path") or "logs/latest.log")
+                    )
+                except Exception:
+                    continue
+                if not Path(log_path).is_file():
+                    continue
+                data = self._tail_bytes(Path(log_path), self.MAX_FILE_BYTES)
+                if not data:
+                    continue
+                folder = re.sub(r"[^A-Za-z0-9._-]+", "_", str(server.get("server_name") or server_id))[:60] or server_id
+                add_entry(f"server/{folder}/{Path(log_path).name}", data)
+        archive_bytes = buffer.getvalue()
+        self.controller.management.add_to_audit_log(
+            auth_data[4]["user_id"],
+            f"downloaded support logs ({len(included)} files, {len(archive_bytes)} bytes) via Mallard",
+            server_id=None,
+            source_ip=self.get_remote_ip(),
+        )
+        timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        self.set_header("Content-Type", "application/zip")
+        self.set_header(
+            "Content-Disposition",
+            f'attachment; filename="mallard-support-logs-{timestamp}.zip"',
+        )
+        self.set_header("Content-Length", str(len(archive_bytes)))
+        self.set_header("Cache-Control", "no-store")
+        self.finish(archive_bytes)
+
+
 class MallardNotFoundHandler(MallardApiHandler):
     def get(self):
         self.finish_json(
@@ -4340,6 +4467,7 @@ def mallard_handlers(handler_args):
         (r"/api/v3/mallard/me/?", MallardMeHandler, handler_args),
         (r"/api/v3/mallard/access/?", MallardAccessHandler, handler_args),
         (r"/api/v3/mallard/security/?", MallardSecurityHandler, handler_args),
+        (r"/api/v3/mallard/support-logs/?", MallardSupportLogsHandler, handler_args),
         (r"/api/v3/mallard/logout/?", MallardLogoutHandler, handler_args),
         (
             r"/api/v3/mallard/servers/([a-z0-9-]+)/overview/?",

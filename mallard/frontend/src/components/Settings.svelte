@@ -37,6 +37,7 @@
   let loading = $state(false);
   let error = $state('');
   let copied = $state<string | null>(null);
+  let downloadingSupport = $state(false);
 
   const permissionLabels: [keyof Permissions, string, string][] = [
     ['commands', 'Commands', 'Send console commands and control server lifecycle'],
@@ -96,6 +97,42 @@
 
   function legacy(path: string) {
     window.location.assign(path);
+  }
+
+  async function downloadSupportLogs() {
+    if (downloadingSupport) return;
+    downloadingSupport = true;
+    try {
+      const res = await fetch('/api/v3/mallard/support-logs', { credentials: 'same-origin' });
+      if (!res.ok) {
+        let message = `Could not build support logs (HTTP ${res.status})`;
+        try {
+          const body = await res.json();
+          if (body?.error_data) message = body.error_data;
+        } catch {
+          // keep generic message
+        }
+        toast(message, 'error');
+        return;
+      }
+      const blob = await res.blob();
+      const disposition = res.headers.get('content-disposition') ?? '';
+      const match = disposition.match(/filename="([^"]+)"/);
+      const filename = match?.[1] ?? 'mallard-support-logs.zip';
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+      toast(`Support archive built (${Math.round(blob.size / 1024)} KB)`, 'success');
+    } catch {
+      toast('Could not download support logs', 'error');
+    } finally {
+      downloadingSupport = false;
+    }
   }
 </script>
 
@@ -216,6 +253,24 @@
                 </div>
               </div>
             </div>
+          {/if}
+        </section>
+        <section class="section">
+          <div class="section-head">
+            <div>
+              <h2><ShieldCheck size={15} /> Support &amp; diagnostics</h2>
+              <p class="sub">Build a bounded support archive from Crafty logs, readable server logs, runtime summary and thread names. Configuration secrets and integration tokens are excluded.</p>
+            </div>
+          </div>
+          {#if me.user.superuser}
+            <div class="support-row">
+              <button class="btn btn-primary" onclick={downloadSupportLogs} disabled={downloadingSupport}>
+                {#if downloadingSupport}<LoaderCircle size={13} class="spin" /> Building archive…{:else}<ExternalLink size={13} /> Download support logs (.zip){/if}
+              </button>
+              <span class="hint"><Info size={12} /> Each log is tailed/capped (4 MB per file, 35 MB archive). Recorded in Crafty's audit log; no restart or background wait required.</span>
+            </div>
+          {:else}
+            <div class="empty"><Info size={16} /><p>Support log download is limited to superuser accounts (or accounts granted Crafty's general log access setting).</p></div>
           {/if}
         </section>
       </div>
@@ -363,6 +418,8 @@
   .empty { display: flex; align-items: flex-start; gap: 8px; padding: 12px; border: 1px dashed var(--border-strong); border-radius: 8px; color: var(--muted); font-size: 12px; }
   .empty.error { border-color: color-mix(in srgb, var(--danger) 35%, transparent); color: var(--danger); }
   .empty p { margin: 0; }
+  .support-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+  .support-row .hint { margin: 0; flex: 1; min-width: 220px; }
   .loading { display: flex; align-items: center; gap: 8px; padding: 20px 0; color: var(--muted); font-size: 12.5px; }
   @media (max-width: 960px) {
     .layout { grid-template-columns: 1fr; }
