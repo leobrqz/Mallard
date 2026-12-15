@@ -25,7 +25,6 @@
     WifiOff,
     X
   } from '@lucide/svelte';
-  import TimelineChart from './TimelineChart.svelte';
   import { api } from '../lib/api';
   import { navigate, updateQuery } from '../lib/router.svelte';
   import { themeState } from '../lib/theme.svelte';
@@ -49,6 +48,7 @@
     onRefresh: () => Promise<void> | void;
   } = $props();
 
+  let TimelineChart = $state<any>(null);
   let data = $state<OverviewData | null>(null);
   let loading = $state(true);
   let error = $state('');
@@ -96,6 +96,9 @@
   }
 
   onMount(() => {
+    import('./TimelineChart.svelte').then((m) => {
+      TimelineChart = m.default;
+    });
     pollTimer = window.setInterval(() => {
       if (document.visibilityState === 'visible') load(true);
     }, 8000);
@@ -365,11 +368,15 @@
                 </div>
               </div>
             {:else}
-              <TimelineChart points={data.history.points} theme={themeState.theme} range={range} />
-              {#if data.history.points.length === 1}
-                <p class="chart-note"><Clock3 size={12} /> Only one sample so far — the line appears after the next 30-second sample.</p>
+              {#if TimelineChart}
+                <TimelineChart points={data.history.points} theme={themeState.theme} range={range} />
+                {#if data.history.points.length === 1}
+                  <p class="chart-note"><Clock3 size={12} /> Only one sample so far — the line appears after the next 30-second sample.</p>
+                {:else}
+                  <p class="chart-note"><Clock3 size={12} /> {data.history.points.length} samples · gaps break the line when the server is offline · source: Crafty server statistics</p>
+                {/if}
               {:else}
-                <p class="chart-note"><Clock3 size={12} /> {data.history.points.length} samples · gaps break the line when the server is offline · source: Crafty server statistics</p>
+                <div class="empty-chart"><Activity size={18} /><div><strong>Loading chart…</strong><p>Chart modules load on demand; the rest of the page is already usable.</p></div></div>
               {/if}
             {/if}
           </section>

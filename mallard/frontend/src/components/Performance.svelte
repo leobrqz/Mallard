@@ -14,7 +14,6 @@
     TerminalSquare,
     Users
   } from '@lucide/svelte';
-  import PerformanceChart from './PerformanceChart.svelte';
   import { api } from '../lib/api';
   import { navigate, updateQuery } from '../lib/router.svelte';
   import { themeState } from '../lib/theme.svelte';
@@ -33,6 +32,7 @@
     onRefresh: () => Promise<void> | void;
   } = $props();
 
+  let PerformanceChart = $state<any>(null);
   let data = $state<OverviewData | null>(null);
   let loading = $state(true);
   let error = $state('');
@@ -69,6 +69,9 @@
   }
 
   onMount(() => {
+    import('./PerformanceChart.svelte').then((m) => {
+      PerformanceChart = m.default;
+    });
     pollTimer = window.setInterval(() => {
       if (document.visibilityState === 'visible') load(true);
     }, 10000);
@@ -177,7 +180,7 @@
               <p>Crafty records a server sample every 30 seconds while the backend runs. The timeline fills after the next sample.</p>
             </div>
           </div>
-        {:else}
+        {:else if PerformanceChart}
           <div class="chart-box">
             <PerformanceChart {points} theme={themeState.theme} {range} />
           </div>
@@ -185,6 +188,8 @@
             <Clock3 size={12} /> {points.length} samples · {ranges.find((r) => r.key === range)?.label ?? range} · source: Crafty server statistics
             {#if stats?.stale}<span class="stale">· latest sample is stale</span>{/if}
           </p>
+        {:else}
+          <div class="empty"><LoaderCircle size={17} class="spin" /><div><strong>Loading chart modules…</strong><p>The performance data is ready; chart modules load on demand.</p></div></div>
         {/if}
       </section>
 

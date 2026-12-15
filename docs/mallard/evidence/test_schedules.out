@@ -1,0 +1,39 @@
+PASS invalid start time rejected 400 :: (400, '{"status":"error","error":"INVALID_SCHEDULE","error_data":"Start time must use H')
+PASS invalid cron rejected 400 :: (400, '{"status":"error","error":"INVALID_SCHEDULE","error_data":"Cron expression is no')
+PASS backup without policy rejected 400 :: (400, '{"status":"error","error":"INVALID_SCHEDULE","error_data":"Choose a backup polic')
+PASS unknown action rejected 400 :: (400, '{"status":"error","error":"INVALID_SCHEDULE","error_data":"Action must be start,')
+PASS multiline schedule command rejected 400 :: (400, '{"status":"error","error":"INVALID_SCHEDULE","error_data":"Custom commands must ')
+PASS create backup schedule via API :: {"status":"ok","data":{"id":1,"scheduled":false}}
+PASS delete API backup schedule :: 200
+PASS viewer schedules list 403 :: 403
+PASS viewer schedule create 403 :: 403
+PASS unauthenticated schedules 403 :: 403
+PASS Schedules page loads with empty state or tasks
+PASS Create cron command task via UI :: Mallard console notice
+Custom command
+Enabled
+say schedule-ui-1797349999
+·
+Cron */5 * * * *
+·
+Next 12/15/2026, 13:10:00
+Run now
+Edit
+Delete
+PASS Created task persisted with next run and audit :: {'id': 1, 'name': 'Mallard console notice', 'action': 'command', 'command': 'say schedule-ui-1797349999', 'action_id': None, 'interval': 1, 'interval_type': '', 'start_time': '04:00', 'cron_string': '*/5 * * * *', 'one_time': False, 'enabled': True, 'next_run': '12/15/2026, 13:10:00', 'delay': 0, 'parent': None, 'can_edit': True}
+PASS Run now confirmation names task target and action :: Run Mallard console notice now?
+
+Target · Survival
+
+Crafty queues this task immediately outside its schedule. The same action executes as when the sch
+PASS Run now queues task through Crafty and executes command
+PASS Toggle disables task and updates UI
+PASS Disabled task persisted
+PASS Edit task updates interval, start time and enabled state :: {'id': 1, 'name': 'Mallard console notice edited', 'action': 'command', 'command': 'say schedule-ui-1797349999', 'action_id': None, 'interval': 2, 'interval_type': 'hours', 'start_time': '05:15', 'cron_string': '', 'one_time': False, 'enabled': True, 'next_run': '12/15/2026, 15:09:37', 'delay': 0, 'parent': None, 'can_edit': True}
+PASS New backup task form exposes real policy list
+PASS mobile Schedules no page horizontal overflow :: {'sw': 390, 'iw': 390}
+PASS Delete schedule asks confirmation
+PASS Delete removes schedule from UI and DB
+PASS no page errors in schedules test
+
+TOTAL 23 PASS 23 FAIL 0
