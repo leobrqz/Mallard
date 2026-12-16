@@ -5,7 +5,6 @@
     ArrowUpCircle,
     Check,
     Clock3,
-    ExternalLink,
     HardDriveDownload,
     Info,
     LoaderCircle,
@@ -293,7 +292,7 @@
     const targetName = displayName;
     requestConfirm({
       title: `Apply executable update to ${targetName}?`,
-      body: 'Crafty first backs up the server with its default backup policy, stops the server if needed, downloads the update over HTTPS into the executable file, then restarts the server if it was running. Existing worlds and configs are preserved by the backup before replacement.',
+      body: 'Crafty first backs up the server with its default backup policy, stops the server if needed, downloads the update over HTTPS into the executable file, then restarts the server if it was running. The pre-update backup protects existing worlds and configs before replacement.',
       target: targetName,
       detail: `${playersLine} · Executable ${data.executable} · Source ${data.update_url_masked || 'configured'}`,
       confirmLabel: 'Back up & update',
@@ -327,12 +326,11 @@
             <span class="pill" class:pill-ok={statusTone === 'pill-ok'} class:pill-warn={statusTone === 'pill-warn'} class:pill-info={statusTone === 'pill-info'}>{statusLabel}</span>
           {/if}
         </div>
-        <p class="head-sub">Executable update source, watcher schedule and controlled jar replacement · every change is authorized by the backend and recorded in Crafty's audit log</p>
+        <p class="head-sub">Executable update source, watcher schedule and controlled executable replacement · every change is authorized by the backend and recorded in Crafty's audit log</p>
       </div>
       <div class="head-actions">
         <button class="icon-btn" onclick={() => load(true)} aria-label="Refresh update state" title="Refresh"><RefreshCw size={15} class={loading ? 'spin' : ''} /></button>
         <button class="btn" onclick={() => navigate(`/mallard/servers/${serverId}/config`)}><Settings2 size={12} /> Server config</button>
-        <button class="btn" onclick={() => window.location.assign(`/panel/server_update_center?id=${serverId}`)}><ExternalLink size={12} /> Legacy update center</button>
       </div>
     </header>
 
@@ -366,7 +364,7 @@
       {:else if !data.has_update_url}
         <div class="banner neutral">
           <Info size={14} />
-          <span>No executable update source is configured. Choose a build below (Minecraft Java) or set a custom HTTPS URL as a superuser, then save. The update watcher cannot compare versions until a source is set.</span>
+          <span>No executable update source is configured. Choose a build below for Minecraft Java servers or set a custom HTTPS URL as a superuser, then save. The update watcher cannot compare versions until a source is set.</span>
         </div>
       {/if}
 
@@ -421,10 +419,10 @@
           <ol class="steps">
             <li><span class="step-num">1</span><div><strong>Backup first</strong><small>Crafty runs the server's default backup policy. If that backup fails, the update is canceled.</small></div></li>
             <li><span class="step-num">2</span><div><strong>Stop safely</strong><small>If the server is running it receives the configured stop command and players are disconnected.</small></div></li>
-            <li><span class="step-num">3</span><div><strong>Download over HTTPS</strong><small>The selected update URL is downloaded into <span class="mono">{data.executable}</span>; Crafty verifies and replaces the jar file.</small></div></li>
-            <li><span class="step-num">4</span><div><strong>Restart and recheck</strong><small>If the server was running it starts again, then Crafty checks the remote <span class="mono">.sha256</span> against the installed jar.</small></div></li>
+            <li><span class="step-num">3</span><div><strong>Download over HTTPS</strong><small>The selected update URL is downloaded into <span class="mono">{data.executable}</span>; Crafty verifies and replaces the executable file.</small></div></li>
+            <li><span class="step-num">4</span><div><strong>Restart and recheck</strong><small>If the server was running it starts again, then Crafty checks the remote <span class="mono">.sha256</span> against the installed executable.</small></div></li>
           </ol>
-          <p class="hint"><Clock3 size={12} /> Cache last refreshed: {data.cache_last_refreshed ?? 'unknown — refresh in the legacy update center if needed'}.</p>
+          <p class="hint"><Clock3 size={12} /> Cache last refreshed: {data.cache_last_refreshed ?? 'unknown — the backend refreshes the jar cache on its own schedule'}.</p>
         </section>
       </div>
 
@@ -448,7 +446,7 @@
               <Info size={15} />
               <div>
                 <strong>No cached server builds available</strong>
-                <p>The local jar cache is empty or unreadable. Open the <button class="inline-link" onclick={() => window.location.assign(`/panel/server_update_center?id=${serverId}`)}>legacy update center</button> to refresh the jar cache, then reload this page.</p>
+                <p>The local jar cache is empty or unreadable. Wait for the backend cache refresh or set a custom HTTPS source URL as a superuser.</p>
               </div>
             </div>
           {:else}
@@ -500,7 +498,7 @@
       {:else}
         <section class="card wide-card">
           <div class="card-head"><h2><Info size={15} /> Update source selection</h2></div>
-          <p class="sub">Build selection from the Minecraft Java jar catalogue applies to <code>minecraft-java</code> servers. This server type is <code>{data.server_type}</code>: the update watcher toggle and Apply update still use Crafty's executable update pipeline, and the preserved Update Center remains available for type-specific steps.</p>
+          <p class="sub">Build selection from the Minecraft Java jar catalogue applies to <code>minecraft-java</code> servers. This server type is <code>{data.server_type}</code>: the update watcher toggle, custom HTTPS source and Apply update still work through Crafty's executable update pipeline.</p>
         </section>
       {/if}
 
@@ -541,7 +539,7 @@
         {/if}
       </section>
 
-      <p class="footer-note">Update checks compare the remote <code>.sha256</code> with the local executable using Crafty's update manager. Mallard does not download or replace jars itself: choosing Apply queues Crafty's preserved <code>update_executable</code> workflow after confirmation. The legacy page remains available for workflows outside this slice.</p>
+      <p class="footer-note">Update checks compare the remote <code>.sha256</code> with the local executable using Crafty's update manager. Mallard does not download or replace executables itself: choosing Apply queues Crafty's <code>update_executable</code> workflow after confirmation for any server type with a valid HTTPS source and backup policy.</p>
     {/if}
   </div>
 </div>
@@ -597,7 +595,6 @@
   .empty-inline { display: flex; align-items: flex-start; gap: 8px; padding: 10px 11px; border: 1px dashed var(--border-strong); border-radius: 8px; color: var(--muted); font-size: 12px; line-height: 1.5; }
   .empty-inline strong { color: var(--text-soft); }
   .empty-inline p { margin: 3px 0 0; }
-  .inline-link { border: none; background: none; padding: 0; color: var(--accent-bright); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
   .form-error { display: flex; align-items: flex-start; gap: 6px; padding: 8px 9px; border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent); border-radius: 6px; background: var(--danger-soft); color: var(--danger); font-size: 12px; line-height: 1.4; }
   .state { margin: 44px auto; max-width: 440px; display: grid; justify-items: center; text-align: center; gap: 7px; color: var(--muted); }
   .state h2 { font-size: 16px; margin-top: 4px; }

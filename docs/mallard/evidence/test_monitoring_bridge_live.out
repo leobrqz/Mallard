@@ -1,0 +1,12 @@
+PASS live Paper Bridge telemetry is available :: {'available': True, 'source': 'mallard-bridge', 'tps': [20.0, 20.0, 20.0], 'mspt': 0.67}
+PASS low_tps rule enabled with threshold 20 :: 200
+PASS collector fires low_tps using real Paper 1m TPS :: [{'key': '6063880d-1ff5-4616-95ac-601fd7c190da:low_tps', 'rule_id': 'low_tps', 'label': 'Low TPS', 'server_id': '6063880d-1ff5-4616-95ac-601fd7c190da', 'since': '2026-12-16T01:42:12', 'last_notified': '2026-12-16T01:42:12', 'value': 20.0, 'message': 'Survival: average tick rate 20.00 tps is at or below 20 tps', 'severity': 'warning'}]
+PASS retained history stores TPS 1m/5m/15m, MSPT, entities, chunks, JVM heap and GC :: {'t': '2026-12-16T01:42:00', 'ts': 1797396120, 'online': 2, 'max': 10, 'cpu': 1.03, 'mem_mb': 859.4, 'mem_percent': 3.0, 'tps': 20.0, 'tps_5m': 20.0, 'tps_15m': 20.0, 'mspt': 0.69, 'entities': 97, 'chunks': 147, 'jvm_used_mb': 373.0, 'jvm_max_mb': 1024.0, 'gc_runs': 28, 'gc_time_ms': 229.0, 'running': True, 'samples': 2}
+PASS history events include low_tps firing and series sources identify bridge :: {'process': 'crafty-stats', 'tick': 'mallard-bridge', 'world': 'mallard-bridge', 'jvm': 'mallard-bridge'}
+PASS correlation sample carries retained TPS/entities/chunks/JVM fields :: {'tps': 20.0, 'entities': 97, 'chunks': 147, 'jvm_used_mb': 374.3, 'mspt': 0.68}
+PASS correlation returns nearby real console lines and alert events :: {'lines': 64, 'events': 1}
+PASS host history stores real disk and network rates (bytes/sec) :: {'disk_read_bps': 1630.7, 'disk_write_bps': 909279.6, 'net_sent_bps': 232096.4, 'net_recv_bps': 10932.2}
+PASS low_tps resolves when live TPS is above the threshold :: [{'id': 42, 'time': '2026-12-16T01:42:13', 'server_id': '6063880d-1ff5-4616-95ac-601fd7c190da', 'rule_id': 'low_tps', 'kind': 'resolved', 'severity': 'info', 'message': '6063880d-1ff5-4616-95ac-601fd7c190da: Low TPS resolved — TPS recovered in live test', 'value': 20.0, 'discord_status': 'disabled'}, {'id': 41, 'time': '2026-12-16T01:42:12', 'server_id': '6063880d-1ff5-4616-95ac-601fd7c190da', 'rule_id': 'low_tps', 'kind': 'firing', 'severity': 'warning', 'message': 'Survival: average tick rate 20.00 tps is at or below 20 tps', 'value': 20.0, 'discord_status': 'disabled'}]
+PASS alert defaults restored after live low_tps test
+
+TOTAL 10 PASS 10 FAIL 0

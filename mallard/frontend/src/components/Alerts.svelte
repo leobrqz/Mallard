@@ -7,7 +7,6 @@
     Check,
     Clock3,
     Database,
-    ExternalLink,
     Info,
     LoaderCircle,
     LockKeyhole,
@@ -42,7 +41,7 @@
   let rulesError = $state('');
   let retentionError = $state('');
 
-  const ruleOrder = ['server_unavailable', 'high_cpu', 'high_memory', 'low_disk', 'slow_ticks'];
+  const ruleOrder = ['server_unavailable', 'high_cpu', 'high_memory', 'low_disk', 'low_tps', 'slow_ticks'];
   const orderedRules = $derived.by(() => {
     if (!rules) return [];
     return ruleOrder.filter((id) => rules?.[id]).map((id) => ({ id, rule: rules![id] }));
@@ -253,7 +252,7 @@
     {:else if loading && !data}
       <div class="loading"><LoaderCircle size={17} class="spin" /> Loading monitoring settings…</div>
     {:else if data}
-      <div class="info-banner"><Database size={15} /><span>History is stored separately from Crafty's operational records in <code>app/config/db/mallard_metrics.sqlite</code> and pruned by age and row caps. No Prometheus or Grafana server is required. Alert settings are audit-logged; webhook URLs are write-only secrets.</span></div>
+      <div class="info-banner"><Database size={15} /><span>Collector samples host CPU, memory, disk, disk I/O and network rates and every defined server process plus Paper telemetry when the bridge is live; bounded history is stored separately from Crafty's operational records in <code>app/config/db/mallard_metrics.sqlite</code> and pruned by age and row caps. No Prometheus or Grafana server is required. Alert settings are audit-logged; webhook URLs are write-only secrets.</span></div>
 
       {#if data.active.length > 0}
         <section class="section">
@@ -349,7 +348,13 @@
                   <input type="text" maxlength="256" bind:value={rule.recovery_message} disabled={busy !== null || !rule.enabled} />
                 </label>
                 <div class="rule-foot">
-                  {#if item.id === 'slow_ticks'}<span class="hint"><Info size={12} /> Waits for TPS/MSPT telemetry when the bridge is unavailable; applies the threshold once live Paper telemetry reports MSPT — never fabricates values.</span>{:else}<span></span>{/if}
+                  {#if item.id === 'low_tps'}
+                    <span class="hint"><Info size={12} /> Waits for Paper TPS telemetry when the bridge is unavailable; applies the threshold once live Paper telemetry reports 1-minute TPS — never fabricates values.</span>
+                  {:else if item.id === 'slow_ticks'}
+                    <span class="hint"><Info size={12} /> Waits for TPS/MSPT telemetry when the bridge is unavailable; applies the threshold once live Paper telemetry reports MSPT — never fabricates values.</span>
+                  {:else}
+                    <span></span>
+                  {/if}
                   <button type="button" class="btn small" onclick={() => saveRuleField(item.id)} disabled={busy !== null}>{#if busy === `rule:${item.id}`}<LoaderCircle size={12} class="spin" /> Saving…{:else}<Save size={12} /> Save rule{/if}</button>
                 </div>
               </article>

@@ -92,6 +92,16 @@ DEFAULT_RULES = {
         "cooldown_seconds": 300,
         "recovery_message": "Host disk free space recovered above the threshold.",
     },
+    "low_tps": {
+        "label": "Low TPS",
+        "description": "Server 1-minute TPS is at or below the threshold. Uses live Mallard Bridge Paper telemetry when available; waits honestly without fabricating values when telemetry is unavailable.",
+        "enabled": False,
+        "threshold": 15.0,
+        "unit": "tps",
+        "duration_seconds": 60,
+        "cooldown_seconds": 300,
+        "recovery_message": "Tick rate recovered above the threshold.",
+    },
     "slow_ticks": {
         "label": "Slow ticks (MSPT)",
         "description": "Server average tick duration is at or above the threshold. Uses live Mallard Bridge Paper telemetry when available; waits honestly without fabricating values when telemetry is unavailable.",
@@ -258,8 +268,10 @@ def validate_config_update(current: dict, payload: object) -> tuple[dict | None,
                         return None, "low_disk.threshold must be between 0 and 100 (% free)"
                     if rule_id in ("high_cpu", "high_memory") and not (0 < threshold <= 100):
                         return None, f"{rule_id}.threshold must be between 0 and 100 (%)"
-                    if rule_id == "slow_ticks" and not (1 <= threshold <= 10000):
-                        return None, "slow_ticks.threshold must be between 1 and 10000 (mspt)"
+                    if rule_id == "low_tps" and not (0 < threshold <= 20):
+                        return None, "low_tps.threshold must be between 0 and 20 (tps)"
+                    if rule_id == "slow_ticks" and not (0.05 <= threshold <= 10000):
+                        return None, "slow_ticks.threshold must be between 0.05 and 10000 (mspt)"
                     target["threshold"] = threshold
             for key in ("duration_seconds", "cooldown_seconds"):
                 if key in patch:
@@ -288,7 +300,11 @@ def _connect(db_file: Path) -> sqlite3.Connection:
             cpu REAL,
             mem_percent REAL,
             disk_free_percent REAL,
-            disk_free_bytes INTEGER
+            disk_free_bytes INTEGER,
+            disk_read_bps REAL,
+            disk_write_bps REAL,
+            net_sent_bps REAL,
+            net_recv_bps REAL
         );
         CREATE TABLE IF NOT EXISTS server_samples (
             ts INTEGER NOT NULL,
@@ -300,6 +316,17 @@ def _connect(db_file: Path) -> sqlite3.Connection:
             cpu REAL,
             mem_bytes INTEGER,
             mem_percent REAL,
+            tps REAL,
+            mspt REAL,
+            tps_5m REAL,
+            tps_15m REAL,
+            entities INTEGER,
+            chunks INTEGER,
+            jvm_mem_used_bytes INTEGER,
+            jvm_mem_max_bytes INTEGER,
+            gc_count INTEGER,
+            gc_time_ms INTEGER,
+            telemetry_source TEXT,
             PRIMARY KEY (server_id, ts)
         );
         CREATE TABLE IF NOT EXISTS alert_state (
@@ -338,11 +365,34 @@ def _connect(db_file: Path) -> sqlite3.Connection:
         CREATE INDEX IF NOT EXISTS idx_player_sessions_lookup ON player_sessions(server_id, player, joined_ts);
         """
     )
-    columns = {row[1] for row in conn.execute("PRAGMA table_info(server_samples)")}
-    if "tps" not in columns:
-        conn.execute("ALTER TABLE server_samples ADD COLUMN tps REAL")
-    if "mspt" not in columns:
-        conn.execute("ALTER TABLE server_samples ADD COLUMN mspt REAL")
+    host_columns = {
+        "disk_read_bps": "REAL",
+        "disk_write_bps": "REAL",
+        "net_sent_bps": "REAL",
+        "net_recv_bps": "REAL",
+    }
+    existing_host_columns = {row[1] for row in conn.execute("PRAGMA table_info(host_samples)")}
+    for name, column_type in host_columns.items():
+        if name not in existing_host_columns:
+            conn.execute(f"ALTER TABLE host_samples ADD COLUMN {name} {column_type}")
+    server_columns = {
+        "tps": "REAL",
+        "mspt": "REAL",
+        "tps_5m": "REAL",
+        "tps_15m": "REAL",
+        "entities": "INTEGER",
+        "chunks": "INTEGER",
+        "jvm_mem_used_bytes": "INTEGER",
+        "jvm_mem_max_bytes": "INTEGER",
+        "gc_count": "INTEGER",
+        "gc_time_ms": "INTEGER",
+        "telemetry_source": "TEXT",
+    }
+    existing_server_columns = {row[1] for row in conn.execute("PRAGMA table_info(server_samples)")}
+    for name, column_type in server_columns.items():
+        if name not in existing_server_columns:
+            conn.execute(f"ALTER TABLE server_samples ADD COLUMN {name} {column_type}")
+    conn.commit()
     return conn
 
 
@@ -631,6 +681,46 @@ def _host_counter_snapshot(server_paths: list[str]) -> dict:
     }
 
 
+def _read_host_io_counters() -> dict:
+    counters = {
+        "disk_read": None,
+        "disk_write": None,
+        "net_sent": None,
+        "net_recv": None,
+    }
+    try:
+        import psutil
+    except Exception:
+        return counters
+    try:
+        disk_io = psutil.disk_io_counters()
+        if disk_io is not None:
+            try:
+                counters["disk_read"] = int(disk_io.read_bytes)
+            except Exception:
+                pass
+            try:
+                counters["disk_write"] = int(disk_io.write_bytes)
+            except Exception:
+                pass
+    except Exception:
+        pass
+    try:
+        net_io = psutil.net_io_counters()
+        if net_io is not None:
+            try:
+                counters["net_sent"] = int(net_io.bytes_sent)
+            except Exception:
+                pass
+            try:
+                counters["net_recv"] = int(net_io.bytes_recv)
+            except Exception:
+                pass
+    except Exception:
+        pass
+    return counters
+
+
 def _post_discord(config: dict, content: str) -> str:
     if not config.get("discord_enabled"):
         return "disabled"
@@ -788,6 +878,8 @@ class HistoryCollector:
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._lock = threading.Lock()
+        self._collect_lock = threading.Lock()
+        self._last_host_io: dict | None = None
         self._thread: threading.Thread | None = None
         self.last_collection: dict | None = None
 
@@ -823,113 +915,269 @@ class HistoryCollector:
             self._wake.clear()
 
     def collect_once(self) -> dict:
-        now = int(time.time())
-        config = load_config(self.project_root)
-        servers: list[dict] = []
-        try:
-            servers = list(self.controller.servers.get_all_defined_servers() or [])
-        except Exception as exc:
-            logger.debug("Mallard collector server list failed: %s", exc)
-            servers = []
-        server_paths = [str(s.get("path") or "") for s in servers if s.get("path")]
-        host = _host_counter_snapshot(server_paths)
-        samples_written = 0
-        conn = _connect(self.db_file)
-        try:
-            with conn:
-                conn.execute(
-                    "INSERT OR REPLACE INTO host_samples(ts, cpu, mem_percent, disk_free_percent, disk_free_bytes) VALUES(?,?,?,?,?)",
-                    (now, host["cpu"], host["mem_percent"], host["disk_free_percent"], host["disk_free_bytes"]),
-                )
-                if host["disk_free_percent"] is not None:
-                    threshold = float(config["rules"]["low_disk"].get("threshold") or 10)
-                    cond = host["disk_free_percent"] <= threshold
-                    msg = f"Host disk free space {host['disk_free_percent']:.1f}% is at or below {threshold:g}% (free {host['disk_free_bytes']} bytes)"
-                    _evaluate_rule(conn, config, "low_disk", None, cond, host["disk_free_percent"], msg, now)
-                else:
-                    _evaluate_rule(conn, config, "low_disk", None, False, None, "", now)
-                for server in servers:
-                    server_id = str(server.get("server_id") or "")
-                    if not server_id:
-                        continue
-                    name = str(server.get("server_name") or server_id)
-                    running = False
-                    crashed = False
-                    online = None
-                    max_players = None
-                    cpu = None
-                    mem_bytes = None
-                    mem_percent = None
-                    try:
-                        svr = self.controller.servers.get_server_instance_by_id(server_id)
-                        live_running = bool(svr.check_running())
-                        db_stats = svr.stats_helper.get_latest_server_stats() or {}
-                        crashed = bool(db_stats.get("crashed")) and not live_running
-                        running = live_running
-                        if running:
-                            online = int(db_stats.get("online") or 0)
-                            max_players = int(db_stats.get("max") or 0)
-                            cpu = round(float(db_stats.get("cpu") or 0), 2)
-                            mem = float(db_stats.get("mem") or 0)
-                            mem_bytes = int(mem) if mem > 0 else None
-                            mem_percent = round(float(db_stats.get("mem_percent") or 0), 2)
-                        else:
-                            online = 0
-                            max_players = 0
-                    except Exception as exc:
-                        logger.debug("Mallard collector stats failed for %s: %s", server_id, exc)
-                    telemetry = _fetch_bridge_telemetry_sync(server_id)
-                    tps_value = None
-                    mspt_value = None
-                    if isinstance(telemetry, dict):
-                        tps_list = telemetry.get("tps") if isinstance(telemetry.get("tps"), list) else []
-                        if tps_list and isinstance(tps_list[0], (int, float)) and not isinstance(tps_list[0], bool):
-                            tps_value = round(max(0.0, min(20.0, float(tps_list[0]))), 3)
-                        raw_mspt = telemetry.get("mspt")
-                        if isinstance(raw_mspt, (int, float)) and not isinstance(raw_mspt, bool):
-                            mspt_value = round(max(0.0, min(600000.0, float(raw_mspt))), 2)
+        with self._collect_lock:
+            now = int(time.time())
+            config = load_config(self.project_root)
+            servers: list[dict] = []
+            try:
+                servers = list(self.controller.servers.get_all_defined_servers() or [])
+            except Exception as exc:
+                logger.debug("Mallard collector server list failed: %s", exc)
+                servers = []
+            server_paths = [str(s.get("path") or "") for s in servers if s.get("path")]
+            host = _host_counter_snapshot(server_paths)
+            mono = time.monotonic()
+            io_counters = _read_host_io_counters()
+            host_rates = {
+                "disk_read_bps": None,
+                "disk_write_bps": None,
+                "net_sent_bps": None,
+                "net_recv_bps": None,
+            }
+            previous_io = self._last_host_io
+            if previous_io is not None:
+                try:
+                    elapsed = mono - float(previous_io.get("mono"))
+                except (TypeError, ValueError):
+                    elapsed = 0.0
+                if elapsed > 0:
+                    for counter_key, column in (
+                        ("disk_read", "disk_read_bps"),
+                        ("disk_write", "disk_write_bps"),
+                        ("net_sent", "net_sent_bps"),
+                        ("net_recv", "net_recv_bps"),
+                    ):
+                        current_value = io_counters.get(counter_key)
+                        previous_value = previous_io.get(counter_key)
+                        if (
+                            current_value is not None
+                            and previous_value is not None
+                            and current_value >= previous_value
+                        ):
+                            host_rates[column] = round((current_value - previous_value) / elapsed, 1)
+            self._last_host_io = {
+                "mono": mono,
+                "disk_read": io_counters.get("disk_read"),
+                "disk_write": io_counters.get("disk_write"),
+                "net_sent": io_counters.get("net_sent"),
+                "net_recv": io_counters.get("net_recv"),
+            }
+            samples_written = 0
+            conn = _connect(self.db_file)
+            try:
+                with conn:
                     conn.execute(
-                        "INSERT OR REPLACE INTO server_samples(ts, server_id, running, crashed, online, max_players, cpu, mem_bytes, mem_percent, tps, mspt) "
-                        "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                        (now, server_id, int(running), int(crashed), online, max_players, cpu, mem_bytes, mem_percent, tps_value, mspt_value),
+                        "INSERT OR REPLACE INTO host_samples(ts, cpu, mem_percent, disk_free_percent, disk_free_bytes, "
+                        "disk_read_bps, disk_write_bps, net_sent_bps, net_recv_bps) VALUES(?,?,?,?,?,?,?,?,?)",
+                        (
+                            now,
+                            host["cpu"],
+                            host["mem_percent"],
+                            host["disk_free_percent"],
+                            host["disk_free_bytes"],
+                            host_rates["disk_read_bps"],
+                            host_rates["disk_write_bps"],
+                            host_rates["net_sent_bps"],
+                            host_rates["net_recv_bps"],
+                        ),
                     )
-                    samples_written += 1
-                    unavailable = (not running) or crashed
-                    unavail_msg = f"{name}: server is {'crashed' if crashed else 'not running'}"
-                    _evaluate_rule(conn, config, "server_unavailable", server_id, unavailable, 1.0 if unavailable else 0.0, unavail_msg, now)
-                    high_cpu = float(config["rules"]["high_cpu"].get("threshold") or 85)
-                    cpu_cond = bool(running and cpu is not None and cpu >= high_cpu)
-                    cpu_msg = f"{name}: process CPU {cpu:.1f}% is at or above {high_cpu:g}%"
-                    _evaluate_rule(conn, config, "high_cpu", server_id, cpu_cond, cpu, cpu_msg, now)
-                    high_mem = float(config["rules"]["high_memory"].get("threshold") or 90)
-                    mem_cond = bool(running and mem_percent is not None and mem_percent >= high_mem)
-                    mem_msg = f"{name}: process memory {mem_percent:.1f}% is at or above {high_mem:g}%"
-                    _evaluate_rule(conn, config, "high_memory", server_id, mem_cond, mem_percent, mem_msg, now)
-                    if mspt_value is not None:
-                        slow_threshold = float(config["rules"]["slow_ticks"].get("threshold") or 50)
-                        slow_cond = bool(running and mspt_value >= slow_threshold)
-                        slow_msg = f"{name}: average tick {mspt_value:.2f} mspt is at or above {slow_threshold:g} mspt"
-                        _evaluate_rule(conn, config, "slow_ticks", server_id, slow_cond, mspt_value, slow_msg, now)
-                    elif not config["rules"]["slow_ticks"].get("enabled"):
-                        _evaluate_rule(conn, config, "slow_ticks", server_id, False, None, "", now)
-                    try:
-                        log_path = self.helper.resolve_log_path(
-                            Path(server["path"], server.get("log_path") or "logs/latest.log")
+                    if host["disk_free_percent"] is not None:
+                        threshold = float(config["rules"]["low_disk"].get("threshold") or 10)
+                        cond = host["disk_free_percent"] <= threshold
+                        msg = f"Host disk free space {host['disk_free_percent']:.1f}% is at or below {threshold:g}% (free {host['disk_free_bytes']} bytes)"
+                        _evaluate_rule(conn, config, "low_disk", None, cond, host["disk_free_percent"], msg, now)
+                    else:
+                        _evaluate_rule(conn, config, "low_disk", None, False, None, "", now)
+                    for server in servers:
+                        server_id = str(server.get("server_id") or "")
+                        if not server_id:
+                            continue
+                        name = str(server.get("server_name") or server_id)
+                        running = False
+                        crashed = False
+                        online = None
+                        max_players = None
+                        cpu = None
+                        mem_bytes = None
+                        mem_percent = None
+                        try:
+                            svr = self.controller.servers.get_server_instance_by_id(server_id)
+                            live_running = bool(svr.check_running())
+                            db_stats = svr.stats_helper.get_latest_server_stats() or {}
+                            crashed = bool(db_stats.get("crashed")) and not live_running
+                            running = live_running
+                            if running:
+                                online = int(db_stats.get("online") or 0)
+                                max_players = int(db_stats.get("max") or 0)
+                                cpu = round(float(db_stats.get("cpu") or 0), 2)
+                                mem = float(db_stats.get("mem") or 0)
+                                mem_bytes = int(mem) if mem > 0 else None
+                                mem_percent = round(float(db_stats.get("mem_percent") or 0), 2)
+                            else:
+                                online = 0
+                                max_players = 0
+                        except Exception as exc:
+                            logger.debug("Mallard collector stats failed for %s: %s", server_id, exc)
+                        telemetry = _fetch_bridge_telemetry_sync(server_id)
+                        tps_value = None
+                        tps_5m_value = None
+                        tps_15m_value = None
+                        mspt_value = None
+                        entities_value = None
+                        chunks_value = None
+                        jvm_used_value = None
+                        jvm_max_value = None
+                        gc_count_value = None
+                        gc_time_value = None
+                        telemetry_source = None
+                        if isinstance(telemetry, dict):
+                            telemetry_source = str(telemetry.get("source") or "mallard-bridge")
+                            tps_list = telemetry.get("tps") if isinstance(telemetry.get("tps"), list) else []
+                            tps_values: list[float | None] = []
+                            for index in range(3):
+                                item = tps_list[index] if index < len(tps_list) else None
+                                if isinstance(item, (int, float)) and not isinstance(item, bool):
+                                    tps_values.append(round(max(0.0, min(20.0, float(item))), 3))
+                                else:
+                                    tps_values.append(None)
+                            tps_value, tps_5m_value, tps_15m_value = tps_values
+                            raw_mspt = telemetry.get("mspt")
+                            if isinstance(raw_mspt, (int, float)) and not isinstance(raw_mspt, bool):
+                                mspt_value = round(max(0.0, min(600000.0, float(raw_mspt))), 2)
+                            worlds = telemetry.get("worlds")
+                            if isinstance(worlds, list):
+                                total_entities = 0
+                                total_chunks = 0
+                                for world in worlds:
+                                    if not isinstance(world, dict):
+                                        continue
+                                    raw_entities = world.get("entities")
+                                    if isinstance(raw_entities, (int, float)) and not isinstance(raw_entities, bool):
+                                        total_entities += int(raw_entities)
+                                    raw_chunks = world.get("loaded_chunks")
+                                    if isinstance(raw_chunks, (int, float)) and not isinstance(raw_chunks, bool):
+                                        total_chunks += int(raw_chunks)
+                                entities_value = total_entities
+                                chunks_value = total_chunks
+                            jvm = telemetry.get("jvm")
+                            if isinstance(jvm, dict):
+                                raw_jvm_used = jvm.get("used_bytes")
+                                if (
+                                    isinstance(raw_jvm_used, (int, float))
+                                    and not isinstance(raw_jvm_used, bool)
+                                    and raw_jvm_used >= 0
+                                ):
+                                    jvm_used_value = int(raw_jvm_used)
+                                raw_jvm_max = jvm.get("max_bytes")
+                                if (
+                                    isinstance(raw_jvm_max, (int, float))
+                                    and not isinstance(raw_jvm_max, bool)
+                                    and raw_jvm_max >= 0
+                                ):
+                                    jvm_max_value = int(raw_jvm_max)
+                                collectors = jvm.get("garbage_collectors")
+                                if isinstance(collectors, list):
+                                    total_gc_count = 0
+                                    total_gc_time = 0
+                                    for collector_info in collectors:
+                                        if not isinstance(collector_info, dict):
+                                            continue
+                                        raw_gc_count = collector_info.get("count")
+                                        if (
+                                            isinstance(raw_gc_count, (int, float))
+                                            and not isinstance(raw_gc_count, bool)
+                                            and raw_gc_count >= 0
+                                        ):
+                                            total_gc_count += int(raw_gc_count)
+                                        raw_gc_time = collector_info.get("time_ms")
+                                        if (
+                                            isinstance(raw_gc_time, (int, float))
+                                            and not isinstance(raw_gc_time, bool)
+                                            and raw_gc_time >= 0
+                                        ):
+                                            total_gc_time += int(raw_gc_time)
+                                    gc_count_value = total_gc_count
+                                    gc_time_value = total_gc_time
+                        conn.execute(
+                            "INSERT OR REPLACE INTO server_samples(ts, server_id, running, crashed, online, max_players, cpu, mem_bytes, mem_percent, "
+                            "tps, mspt, tps_5m, tps_15m, entities, chunks, jvm_mem_used_bytes, jvm_mem_max_bytes, gc_count, gc_time_ms, telemetry_source) "
+                            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                            (
+                                now,
+                                server_id,
+                                int(running),
+                                int(crashed),
+                                online,
+                                max_players,
+                                cpu,
+                                mem_bytes,
+                                mem_percent,
+                                tps_value,
+                                mspt_value,
+                                tps_5m_value,
+                                tps_15m_value,
+                                entities_value,
+                                chunks_value,
+                                jvm_used_value,
+                                jvm_max_value,
+                                gc_count_value,
+                                gc_time_value,
+                                telemetry_source,
+                            ),
                         )
-                        _sync_player_sessions_conn(conn, server_id, str(log_path), running, now)
-                    except Exception as exc:
-                        logger.debug("Mallard player log sync failed for %s: %s", server_id, exc)
-                prune = _prune(conn, config, now)
-        finally:
-            conn.close()
-        summary = {
-            "ts": now,
-            "samples_written": samples_written,
-            "host": host,
-            "pruned": prune,
-        }
-        self.last_collection = summary
-        return summary
+                        samples_written += 1
+                        unavailable = (not running) or crashed
+                        unavail_msg = f"{name}: server is {'crashed' if crashed else 'not running'}"
+                        _evaluate_rule(conn, config, "server_unavailable", server_id, unavailable, 1.0 if unavailable else 0.0, unavail_msg, now)
+                        high_cpu = float(config["rules"]["high_cpu"].get("threshold") or 85)
+                        cpu_cond = bool(running and cpu is not None and cpu >= high_cpu)
+                        cpu_msg = (
+                            f"{name}: process CPU {cpu:.1f}% is at or above {high_cpu:g}%"
+                            if cpu is not None
+                            else f"{name}: process CPU is unavailable"
+                        )
+                        _evaluate_rule(conn, config, "high_cpu", server_id, cpu_cond, cpu, cpu_msg, now)
+                        high_mem = float(config["rules"]["high_memory"].get("threshold") or 90)
+                        mem_cond = bool(running and mem_percent is not None and mem_percent >= high_mem)
+                        mem_msg = (
+                            f"{name}: process memory {mem_percent:.1f}% is at or above {high_mem:g}%"
+                            if mem_percent is not None
+                            else f"{name}: process memory is unavailable"
+                        )
+                        _evaluate_rule(conn, config, "high_memory", server_id, mem_cond, mem_percent, mem_msg, now)
+                        if mspt_value is not None:
+                            slow_threshold = float(config["rules"]["slow_ticks"].get("threshold") or 50)
+                            slow_cond = bool(running and mspt_value >= slow_threshold)
+                            slow_msg = f"{name}: average tick {mspt_value:.2f} mspt is at or above {slow_threshold:g} mspt"
+                            _evaluate_rule(conn, config, "slow_ticks", server_id, slow_cond, mspt_value, slow_msg, now)
+                        elif not config["rules"]["slow_ticks"].get("enabled"):
+                            _evaluate_rule(conn, config, "slow_ticks", server_id, False, None, "", now)
+                        low_tps_rule = config["rules"].get("low_tps") or DEFAULT_RULES["low_tps"]
+                        if isinstance(telemetry, dict) and tps_value is not None:
+                            low_threshold = float(low_tps_rule.get("threshold") or 15)
+                            low_cond = bool(running and tps_value <= low_threshold)
+                            low_msg = f"{name}: average tick rate {tps_value:.2f} tps is at or below {low_threshold:g} tps"
+                            _evaluate_rule(conn, config, "low_tps", server_id, low_cond, tps_value, low_msg, now)
+                        elif not low_tps_rule.get("enabled"):
+                            _evaluate_rule(conn, config, "low_tps", server_id, False, None, "", now)
+                        try:
+                            log_path = self.helper.resolve_log_path(
+                                Path(server["path"], server.get("log_path") or "logs/latest.log")
+                            )
+                            _sync_player_sessions_conn(conn, server_id, str(log_path), running, now)
+                        except Exception as exc:
+                            logger.debug("Mallard player log sync failed for %s: %s", server_id, exc)
+                    prune = _prune(conn, config, now)
+            finally:
+                conn.close()
+            summary = {
+                "ts": now,
+                "samples_written": samples_written,
+                "host": host,
+                "pruned": prune,
+            }
+            self.last_collection = summary
+            return summary
 
 
 _COLLECTORS: dict[str, HistoryCollector] = {}
@@ -954,6 +1202,147 @@ def reset_collectors_for_tests() -> None:
         _COLLECTORS.clear()
 
 
+def _resolve_history_range(
+    range_key: str,
+    from_ts: int | None,
+    to_ts: int | None,
+    now: int,
+) -> tuple[int, int, int]:
+    if range_key == "custom":
+        if (
+            isinstance(from_ts, bool)
+            or isinstance(to_ts, bool)
+            or not isinstance(from_ts, int)
+            or not isinstance(to_ts, int)
+            or from_ts >= to_ts
+        ):
+            raise ValueError("Custom range requires from and to epoch seconds with from < to")
+        span = to_ts - from_ts
+        if span > MAX_RETENTION_DAYS * 86400:
+            raise ValueError(f"Custom range cannot exceed {MAX_RETENTION_DAYS} days")
+        return from_ts, to_ts, max(1, int(span / 240))
+    span = RANGE_SECONDS.get(range_key)
+    if span is None:
+        raise ValueError("Unknown range")
+    return now - span, now, RANGE_BUCKETS[range_key]
+
+
+def _fetch_alert_events_between(
+    conn: sqlite3.Connection,
+    start_ts: int,
+    end_ts: int,
+    server_id: str | None,
+) -> list[dict]:
+    if server_id is None:
+        rows = conn.execute(
+            "SELECT * FROM alert_events WHERE ts >= ? AND ts <= ? ORDER BY ts ASC, id ASC LIMIT 200",
+            (start_ts, end_ts),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT * FROM alert_events WHERE ts >= ? AND ts <= ? AND (server_id = ? OR server_id IS NULL) "
+            "ORDER BY ts ASC, id ASC LIMIT 200",
+            (start_ts, end_ts, server_id),
+        ).fetchall()
+    return [
+        {
+            "id": row["id"],
+            "time": _iso(row["ts"]),
+            "ts": row["ts"],
+            "server_id": row["server_id"],
+            "rule_id": row["rule_id"],
+            "kind": row["kind"],
+            "severity": row["severity"],
+            "message": row["message"],
+            "value": row["value"],
+        }
+        for row in rows
+    ]
+
+
+def _series_sources_for_points(points: list[dict]) -> dict:
+    return {
+        "process": "crafty-stats" if points else None,
+        "tick": "mallard-bridge"
+        if any(
+            point.get("tps") is not None
+            or point.get("mspt") is not None
+            or point.get("tps_5m") is not None
+            or point.get("tps_15m") is not None
+            for point in points
+        )
+        else None,
+        "world": "mallard-bridge"
+        if any(point.get("entities") is not None or point.get("chunks") is not None for point in points)
+        else None,
+        "jvm": "mallard-bridge"
+        if any(
+            point.get("jvm_used_mb") is not None
+            or point.get("jvm_max_mb") is not None
+            or point.get("gc_runs") is not None
+            or point.get("gc_time_ms") is not None
+            for point in points
+        )
+        else None,
+    }
+
+
+def _stale_and_last_collected(
+    project_root: str | os.PathLike,
+    newest: int | None,
+    now: int,
+) -> tuple[bool, str | None]:
+    last_collected = _iso(newest)
+    if newest is None:
+        return True, last_collected
+    config = load_config(project_root)
+    try:
+        interval = int(config.get("sample_interval_seconds") or 30)
+    except (TypeError, ValueError):
+        interval = 30
+    threshold = max(interval * 3, 90)
+    try:
+        stale = (now - int(newest)) > threshold
+    except (TypeError, ValueError):
+        stale = True
+    return stale, last_collected
+
+
+def _raw_server_point(row: sqlite3.Row) -> dict:
+    running = bool(row["running"])
+    tps = row["tps"]
+    tps_5m = row["tps_5m"]
+    tps_15m = row["tps_15m"]
+    mspt = row["mspt"]
+    entities = row["entities"]
+    chunks = row["chunks"]
+    jvm_used = row["jvm_mem_used_bytes"]
+    jvm_max = row["jvm_mem_max_bytes"]
+    gc_count = row["gc_count"]
+    gc_time = row["gc_time_ms"]
+    return {
+        "t": _iso(row["ts"]),
+        "ts": int(row["ts"]),
+        "online": int(row["online"] or 0) if running else 0,
+        "max": int(row["max_players"] or 0),
+        "cpu": round(float(row["cpu"] or 0), 2),
+        "mem_mb": round(float(row["mem_bytes"] or 0) / (1024 * 1024), 1),
+        "mem_percent": round(float(row["mem_percent"] or 0), 2),
+        "tps": round(float(tps), 3) if tps is not None else None,
+        "tps_5m": round(float(tps_5m), 3) if tps_5m is not None else None,
+        "tps_15m": round(float(tps_15m), 3) if tps_15m is not None else None,
+        "mspt": round(float(mspt), 2) if mspt is not None else None,
+        "entities": int(entities) if entities is not None else None,
+        "chunks": int(chunks) if chunks is not None else None,
+        "jvm_used_mb": round(float(jvm_used) / 1048576, 1) if jvm_used is not None else None,
+        "jvm_max_mb": round(float(jvm_max) / 1048576, 1) if jvm_max is not None else None,
+        "gc_runs": int(gc_count) if gc_count is not None else None,
+        "gc_time_ms": round(float(gc_time), 1) if gc_time is not None else None,
+        "running": running,
+        "samples": 1,
+    }
+
+
 def get_history(
     project_root: str | os.PathLike,
     server_id: str,
@@ -962,21 +1351,7 @@ def get_history(
     to_ts: int | None = None,
 ) -> dict:
     now = int(time.time())
-    if range_key == "custom":
-        if from_ts is None or to_ts is None or from_ts >= to_ts:
-            raise ValueError("Custom range requires from and to epoch seconds with from < to")
-        span = to_ts - from_ts
-        if span > MAX_RETENTION_DAYS * 86400:
-            raise ValueError(f"Custom range cannot exceed {MAX_RETENTION_DAYS} days")
-        start_ts, end_ts = from_ts, to_ts
-        bucket = max(1, int(span / 240))
-    else:
-        span = RANGE_SECONDS.get(range_key)
-        if span is None:
-            raise ValueError("Unknown range")
-        end_ts = now
-        start_ts = now - span
-        bucket = RANGE_BUCKETS[range_key]
+    start_ts, end_ts, bucket = _resolve_history_range(range_key, from_ts, to_ts, now)
     db_file = db_path(project_root)
     if not db_file.exists():
         return {
@@ -986,6 +1361,12 @@ def get_history(
             "bucket_seconds": bucket,
             "samples": 0,
             "points": [],
+            "events": [],
+            "oldest_sample": None,
+            "newest_sample": None,
+            "last_collected": None,
+            "stale": True,
+            "series_sources": _series_sources_for_points([]),
             "source": "mallard-retention",
         }
     conn = _connect(db_file)
@@ -998,7 +1379,15 @@ def get_history(
                    AVG(mem_bytes) AS mem_bytes,
                    AVG(mem_percent) AS mem_percent,
                    AVG(tps) AS tps,
+                   AVG(tps_5m) AS tps_5m,
+                   AVG(tps_15m) AS tps_15m,
                    AVG(mspt) AS mspt,
+                   AVG(entities) AS entities,
+                   AVG(chunks) AS chunks,
+                   AVG(jvm_mem_used_bytes) AS jvm_mem_used_bytes,
+                   AVG(jvm_mem_max_bytes) AS jvm_mem_max_bytes,
+                   AVG(gc_count) AS gc_count,
+                   AVG(gc_time_ms) AS gc_time_ms,
                    AVG(online) AS online,
                    MAX(max_players) AS max_players,
                    AVG(running) AS running_ratio
@@ -1016,6 +1405,7 @@ def get_history(
         ).fetchone()["c"]
         oldest = conn.execute("SELECT MIN(ts) AS m FROM server_samples WHERE server_id=?", (server_id,)).fetchone()["m"]
         newest = conn.execute("SELECT MAX(ts) AS m FROM server_samples WHERE server_id=?", (server_id,)).fetchone()["m"]
+        events = _fetch_alert_events_between(conn, start_ts, end_ts, server_id)
     finally:
         conn.close()
     points = []
@@ -1024,6 +1414,14 @@ def get_history(
         cpu = row["cpu"]
         mem_bytes = row["mem_bytes"]
         mem_percent = row["mem_percent"]
+        tps_5m = row["tps_5m"]
+        tps_15m = row["tps_15m"]
+        entities = row["entities"]
+        chunks = row["chunks"]
+        jvm_used = row["jvm_mem_used_bytes"]
+        jvm_max = row["jvm_mem_max_bytes"]
+        gc_count = row["gc_count"]
+        gc_time = row["gc_time_ms"]
         points.append(
             {
                 "t": _iso(row["bucket_ts"]),
@@ -1034,11 +1432,118 @@ def get_history(
                 "mem_mb": round(float(mem_bytes or 0) / (1024 * 1024), 1),
                 "mem_percent": round(float(mem_percent or 0), 2),
                 "tps": round(float(row["tps"]), 3) if row["tps"] is not None else None,
+                "tps_5m": round(float(tps_5m), 3) if tps_5m is not None else None,
+                "tps_15m": round(float(tps_15m), 3) if tps_15m is not None else None,
                 "mspt": round(float(row["mspt"]), 2) if row["mspt"] is not None else None,
+                "entities": int(round(entities)) if entities is not None else None,
+                "chunks": int(round(chunks)) if chunks is not None else None,
+                "jvm_used_mb": round(float(jvm_used) / 1048576, 1) if jvm_used is not None else None,
+                "jvm_max_mb": round(float(jvm_max) / 1048576, 1) if jvm_max is not None else None,
+                "gc_runs": int(round(gc_count)) if gc_count is not None else None,
+                "gc_time_ms": round(float(gc_time), 1) if gc_time is not None else None,
                 "running": running,
                 "samples": int(row["n"]),
             }
         )
+    stale, last_collected = _stale_and_last_collected(project_root, newest, now)
+    return {
+        "range": range_key,
+        "from": _iso(start_ts),
+        "to": _iso(end_ts),
+        "bucket_seconds": bucket,
+        "samples": int(total or 0),
+        "points": points,
+        "events": events,
+        "oldest_sample": _iso(oldest),
+        "newest_sample": _iso(newest),
+        "last_collected": last_collected,
+        "stale": stale,
+        "series_sources": _series_sources_for_points(points),
+        "source": "mallard-retention",
+    }
+
+
+def get_host_history(
+    project_root: str | os.PathLike,
+    range_key: str,
+    from_ts: int | None = None,
+    to_ts: int | None = None,
+) -> dict:
+    now = int(time.time())
+    start_ts, end_ts, bucket = _resolve_history_range(range_key, from_ts, to_ts, now)
+    db_file = db_path(project_root)
+    if not db_file.exists():
+        return {
+            "range": range_key,
+            "from": _iso(start_ts),
+            "to": _iso(end_ts),
+            "bucket_seconds": bucket,
+            "samples": 0,
+            "points": [],
+            "oldest_sample": None,
+            "newest_sample": None,
+            "last_collected": None,
+            "stale": True,
+            "source": "mallard-retention",
+        }
+    conn = _connect(db_file)
+    try:
+        rows = conn.execute(
+            """
+            SELECT (ts / ?) * ? AS bucket_ts,
+                   COUNT(*) AS n,
+                   AVG(cpu) AS cpu,
+                   AVG(mem_percent) AS mem_percent,
+                   AVG(disk_free_percent) AS disk_free_percent,
+                   AVG(disk_free_bytes) AS disk_free_bytes,
+                   AVG(disk_read_bps) AS disk_read_bps,
+                   AVG(disk_write_bps) AS disk_write_bps,
+                   AVG(net_sent_bps) AS net_sent_bps,
+                   AVG(net_recv_bps) AS net_recv_bps
+            FROM host_samples
+            WHERE ts >= ? AND ts <= ?
+            GROUP BY bucket_ts
+            ORDER BY bucket_ts ASC
+            LIMIT ?
+            """,
+            (bucket, bucket, start_ts, end_ts, MAX_REPORTS_LIMIT),
+        ).fetchall()
+        total = conn.execute(
+            "SELECT COUNT(*) AS c FROM host_samples WHERE ts >= ? AND ts <= ?",
+            (start_ts, end_ts),
+        ).fetchone()["c"]
+        oldest = conn.execute("SELECT MIN(ts) AS m FROM host_samples").fetchone()["m"]
+        newest = conn.execute("SELECT MAX(ts) AS m FROM host_samples").fetchone()["m"]
+    finally:
+        conn.close()
+    points = []
+    for row in rows:
+        cpu = row["cpu"]
+        mem_percent = row["mem_percent"]
+        disk_free_percent = row["disk_free_percent"]
+        disk_free_bytes = row["disk_free_bytes"]
+        disk_read_bps = row["disk_read_bps"]
+        disk_write_bps = row["disk_write_bps"]
+        net_sent_bps = row["net_sent_bps"]
+        net_recv_bps = row["net_recv_bps"]
+        points.append(
+            {
+                "t": _iso(row["bucket_ts"]),
+                "ts": int(row["bucket_ts"]),
+                "cpu": round(float(cpu), 2) if cpu is not None else None,
+                "mem_percent": round(float(mem_percent), 2) if mem_percent is not None else None,
+                "disk_free_percent": round(float(disk_free_percent), 2)
+                if disk_free_percent is not None
+                else None,
+                "disk_free_bytes": int(round(float(disk_free_bytes))) if disk_free_bytes is not None else None,
+                "disk_read_bps": round(float(disk_read_bps), 1) if disk_read_bps is not None else None,
+                "disk_write_bps": round(float(disk_write_bps), 1) if disk_write_bps is not None else None,
+                "net_sent_bps": round(float(net_sent_bps), 1) if net_sent_bps is not None else None,
+                "net_recv_bps": round(float(net_recv_bps), 1) if net_recv_bps is not None else None,
+                "samples": int(row["n"]),
+            }
+        )
+    stale, last_collected = _stale_and_last_collected(project_root, newest, now)
     return {
         "range": range_key,
         "from": _iso(start_ts),
@@ -1048,6 +1553,8 @@ def get_history(
         "points": points,
         "oldest_sample": _iso(oldest),
         "newest_sample": _iso(newest),
+        "last_collected": last_collected,
+        "stale": stale,
         "source": "mallard-retention",
     }
 
@@ -1121,6 +1628,69 @@ def get_alert_events(
         }
         for row in rows
     ]
+
+
+def get_correlation_data(
+    project_root: str | os.PathLike,
+    server_id: str,
+    ts: int,
+    window_seconds: int = 60,
+) -> dict:
+    if isinstance(ts, bool) or not isinstance(ts, int) or ts <= 0:
+        raise ValueError("ts must be a positive integer epoch timestamp")
+    if (
+        isinstance(window_seconds, bool)
+        or not isinstance(window_seconds, int)
+        or not (5 <= window_seconds <= 300)
+    ):
+        raise ValueError("window_seconds must be an integer between 5 and 300")
+    from_ts = max(0, ts - window_seconds)
+    to_ts = ts + window_seconds
+    result = {
+        "ts": ts,
+        "window_seconds": window_seconds,
+        "from": _iso(from_ts),
+        "to": _iso(to_ts),
+        "from_ts": from_ts,
+        "to_ts": to_ts,
+        "sample": None,
+        "before": None,
+        "after": None,
+        "alerts": {"active": [], "events": []},
+        "events": [],
+        "source": "mallard-retention",
+    }
+    db_file = db_path(project_root)
+    if not db_file.exists():
+        return result
+    conn = _connect(db_file)
+    try:
+        sample_row = conn.execute(
+            "SELECT * FROM server_samples WHERE server_id=? ORDER BY ABS(ts - ?) ASC, ts ASC LIMIT 1",
+            (server_id, ts),
+        ).fetchone()
+        before_row = conn.execute(
+            "SELECT * FROM server_samples WHERE server_id=? AND ts < ? ORDER BY ts DESC LIMIT 1",
+            (server_id, ts),
+        ).fetchone()
+        after_row = conn.execute(
+            "SELECT * FROM server_samples WHERE server_id=? AND ts > ? ORDER BY ts ASC LIMIT 1",
+            (server_id, ts),
+        ).fetchone()
+        events = _fetch_alert_events_between(conn, from_ts, to_ts, server_id)
+    finally:
+        conn.close()
+    sample = _raw_server_point(sample_row) if sample_row is not None else None
+    if sample is not None and sample_row is not None:
+        sample_ts = int(sample_row["ts"])
+        sample["age_seconds"] = abs(sample_ts - ts)
+        sample["distance_seconds"] = sample_ts - ts
+    result["sample"] = sample
+    result["before"] = _raw_server_point(before_row) if before_row is not None else None
+    result["after"] = _raw_server_point(after_row) if after_row is not None else None
+    result["events"] = events
+    result["alerts"] = {"active": get_active_alerts(project_root, server_id), "events": events}
+    return result
 
 
 def get_monitoring_stats(project_root: str | os.PathLike, collector: HistoryCollector | None = None) -> dict:

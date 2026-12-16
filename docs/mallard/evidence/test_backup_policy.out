@@ -10,13 +10,13 @@ PASS multiline before command rejected 400 :: (400, '{"status":"error","error":"
 PASS traversal excluded dir rejected 400 :: (400, '{"status":"error","error":"INVALID_BACKUP_POLICY","error_data":"Excluded directories cannot contain \'..\'"}')
 PASS absolute excluded dir rejected 400 :: (400, '{"status":"error","error":"INVALID_BACKUP_POLICY","error_data":"Excluded directories must be relative to the server dire')
 PASS unknown field rejected 400 :: (400, '{"status":"error","error":"INVALID_BACKUP_POLICY","error_data":"Unknown field(s): bogus"}')
-PASS admin creates backup policy via API :: (200, '{"status":"ok","data":{"created":"a04602d7-9381-4c51-8907-3f4cab1a4291","id":"a04602d7-9381-4c51-8907-3f4cab1a4291","policies":[{"id":"eb5758e7-05fa-4')
-PASS created policy persisted with real fields and defaults :: {'id': 'a04602d7-9381-4c51-8907-3f4cab1a4291', 'name': 'Mallard Test Policy API', 'type': 'zip_vault', 'enabled': True, 'default': False, 'compress': True, 'shutdown': False, 'max_backups': 4, 'status': 'Standby', 'message': '', 'before': 'say before', 'after': 'say after', 'excluded_dirs': ['cache', 'logs/tmp'], 'files': []}
+PASS admin creates backup policy via API :: (200, '{"status":"ok","data":{"created":"7f3d1dca-fe59-4709-a22d-b3105001977e","id":"7f3d1dca-fe59-4709-a22d-b3105001977e","policies":[{"id":"eb5758e7-05fa-4')
+PASS created policy persisted with real fields and defaults :: {'id': '7f3d1dca-fe59-4709-a22d-b3105001977e', 'name': 'Mallard Test Policy API', 'type': 'zip_vault', 'enabled': True, 'default': False, 'compress': True, 'shutdown': False, 'max_backups': 4, 'status': 'Standby', 'message': '', 'in_progress': False, 'before': 'say before', 'after': 'say after', 'excluded_dirs': ['cache', 'logs/tmp'], 'files': []}
 PASS duplicate policy name rejected 409 :: (409, '{"status":"error","error":"BACKUP_NAME_EXISTS","error_data":"A backup policy with that name already ')
-PASS admin deletes non-default policy via API :: (200, '{"status":"ok","data":{"deleted":"a04602d7-9381-4c51-8907-3f4cab1a4291"}}')
+PASS admin deletes non-default policy via API :: (200, '{"status":"ok","data":{"deleted":"7f3d1dca-fe59-4709-a22d-b3105001977e"}}')
 PASS Edit policy modal loads real policy name and limits :: Edit backup policy
 
-Survival · stored by Crafty's backup engine
+Survival Â· stored by Crafty's backup engine
 
 Policy name
 Max backups (0 = keep all)
@@ -25,11 +25,11 @@ Compress ar
 PASS Backup policy save persists max_backups and before command :: {'max_backups': 3, 'before': 'say policy-before', 'backup_name': 'Default Backup'}
 PASS Backup policy restored original values :: {'max_backups': 0, 'before': ''}
 PASS Default policy has no Delete action
-PASS UI creates non-default backup policy persisted :: {'id': '1dfd7d98-a124-4855-a799-954a347cf39a', 'name': 'Mallard Test Policy UI', 'type': 'zip_vault', 'enabled': True, 'default': False, 'compress': True, 'shutdown': False, 'max_backups': 2, 'status': 'Standby', 'message': '', 'before': 'say ui-before', 'after': '', 'excluded_dirs': ['cache', 'logs/tmp'], 'files': []}
+PASS UI creates non-default backup policy persisted :: {'id': '8c770e48-7d3a-42bd-9277-78dd017e8320', 'name': 'Mallard Test Policy UI', 'type': 'zip_vault', 'enabled': True, 'default': False, 'compress': True, 'shutdown': False, 'max_backups': 2, 'status': 'Standby', 'message': '', 'in_progress': False, 'before': 'say ui-before', 'after': '', 'excluded_dirs': ['cache', 'logs/tmp'], 'files': []}
 PASS New policy appears with Delete action in UI
 PASS Delete policy confirmation names policy and warns :: Delete backup policy Mallard Test Policy UI?
 
-Target · Survival
+Target Â· Survival
 
 The policy is removed from Crafty and any schedule task linked to this policy is removed too. Existing archive files stay on disk; this
 PASS UI deletes policy from UI and DB

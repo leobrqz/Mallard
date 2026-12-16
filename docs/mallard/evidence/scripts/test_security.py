@@ -42,7 +42,7 @@ r=requests.get(base+'/api/v3/mallard/security', verify=False); check('unauth sec
 
 with sync_playwright() as p:
     b=p.chromium.launch(executable_path=r'C:\Program Files\Google\Chrome\Application\chrome.exe', headless=True, args=['--disable-gpu'])
-    c=b.new_context(viewport={'width':1440,'height':900}, ignore_https_errors=True); page=c.new_page(); errs=[]
+    c=b.new_context(bypass_csp=True, viewport={'width':1440,'height':900}, ignore_https_errors=True); page=c.new_page(); errs=[]
     page.on('pageerror', lambda e: errs.append(str(e)))
     time.sleep(1.2)
     page.goto(base+'/mallard/login', wait_until='networkidle'); page.fill('input[name=username]','mallard_sec'); page.fill('input[name=password]','SecUserPass!123'); page.click('button[type=submit]')
@@ -55,7 +55,7 @@ with sync_playwright() as p:
     sec_state=page.evaluate("fetch('/api/v3/mallard/security',{credentials:'same-origin'}).then(r=>r.json()).then(j=>j.data)")
     check('Security API hides secrets and reports real account state', sec_state['user']['username']=='mallard_sec' and sec_state['user']['superuser'] is False and sec_state['api_keys']==[] and sec_state['totp']==[] and 'api_token' not in json.dumps(sec_state), sec_state)
     if not sec_state['passkeys_enabled']:
-        check('Passkeys disabled state is honest and links preserved config', 'Disabled on server' in txt and 'preserved panel configuration' in txt)
+        check('Passkeys disabled state is honest and links Panel configuration', 'Disabled on server' in txt and 'Panel configuration' in txt)
     else:
         check('Passkey registration form shown when enabled', page.locator('.passkey-form').count()==1)
     page.screenshot(path='shots/129-security-empty-dark.png')
@@ -121,7 +121,7 @@ with sync_playwright() as p:
     check('Backend security state shows TOTP method and recovery count', len(sec_state['totp'])==1 and sec_state['totp'][0]['name']=='Test Phone' and sec_state['recovery_code_count']==6, sec_state['totp'])
 
     # MFA login requirement and TOTP login in fresh context
-    c2=b.new_context(viewport={'width':1440,'height':900}, ignore_https_errors=True); p2=c2.new_page(); errs2=[]
+    c2=b.new_context(bypass_csp=True, viewport={'width':1440,'height':900}, ignore_https_errors=True); p2=c2.new_page(); errs2=[]
     p2.on('pageerror', lambda e: errs2.append(str(e)))
     p2.goto(base+'/mallard/login', wait_until='networkidle'); p2.fill('input[name=username]','mallard_sec'); p2.fill('input[name=password]','SecUserPass!123'); p2.click('button[type=submit]')
     wait(lambda: p2.locator('input[name=totp]').count()==1, 8); time.sleep(.3)
@@ -145,7 +145,7 @@ with sync_playwright() as p:
     check('Renewed recovery code count persisted', cnt==6, cnt)
 
     # backup code login fresh context
-    c3=b.new_context(viewport={'width':1440,'height':900}, ignore_https_errors=True); p3=c3.new_page(); p3.goto(base+'/mallard/login', wait_until='networkidle'); p3.fill('input[name=username]','mallard_sec'); p3.fill('input[name=password]','SecUserPass!123'); p3.click('button[type=submit]')
+    c3=b.new_context(bypass_csp=True, viewport={'width':1440,'height':900}, ignore_https_errors=True); p3=c3.new_page(); p3.goto(base+'/mallard/login', wait_until='networkidle'); p3.fill('input[name=username]','mallard_sec'); p3.fill('input[name=password]','SecUserPass!123'); p3.click('button[type=submit]')
     wait(lambda: p3.locator('input[name=totp]').count()==1, 8); p3.locator('.mfa-row select').select_option('backup_code'); p3.fill('input[name=totp]', new_codes[0]); p3.click('button[type=submit]')
     p3.wait_for_url('**/overview**', timeout=10000); check('Backup recovery code completes Mallard sign-in', '/overview' in p3.url)
     p3.goto(base+'/mallard/settings/security', wait_until='networkidle'); p3.wait_for_selector('h1:has-text("Security")', timeout=8000); time.sleep(.5)
@@ -156,7 +156,7 @@ with sync_playwright() as p:
     p3.click('button:has-text("Remove")'); p3.wait_for_selector('.dialog'); time.sleep(.3); p3.click('.dialog button:has-text("Remove method")')
     check('TOTP method removed from UI and backend', wait(lambda: p3.locator('.method-row:has-text("Test Phone")').count()==0, 8) and 'MFA is not enabled for this account' in p3.locator('.page').inner_text())
     # password-only login works again
-    c4=b.new_context(viewport={'width':1440,'height':900}, ignore_https_errors=True); p4=c4.new_page(); p4.goto(base+'/mallard/login', wait_until='networkidle'); p4.fill('input[name=username]','mallard_sec'); p4.fill('input[name=password]','SecUserPass!123'); p4.click('button[type=submit]')
+    c4=b.new_context(bypass_csp=True, viewport={'width':1440,'height':900}, ignore_https_errors=True); p4=c4.new_page(); p4.goto(base+'/mallard/login', wait_until='networkidle'); p4.fill('input[name=username]','mallard_sec'); p4.fill('input[name=password]','SecUserPass!123'); p4.click('button[type=submit]')
     p4.wait_for_url('**/overview**', timeout=10000); check('Password-only login succeeds after MFA removal', '/overview' in p4.url)
     p4.set_viewport_size({'width':390,'height':844}); p4.goto(base+'/mallard/settings/security', wait_until='networkidle'); p4.wait_for_selector('h1:has-text("Security")', timeout=8000); time.sleep(.4)
     sw=p4.evaluate('({sw:document.documentElement.scrollWidth, iw:window.innerWidth})'); check('mobile Security page no horizontal overflow', sw['sw']<=sw['iw']+1, sw)

@@ -596,8 +596,23 @@ class Controller:
                     "SERVER_PORT", monitoring_port
                 )
         elif data["create_type"] == "custom":
-            # This is not implemented yet. Raise a key error
-            raise KeyError
+            executable_update = (
+                root_create_data.get("executable_update")
+                if isinstance(root_create_data.get("executable_update"), dict)
+                else {}
+            )
+            server_file = "server.jar"
+            custom_file = str(executable_update.get("file") or "").strip()[:256]
+            if custom_file:
+                server_file = custom_file
+            raw_command = create_data.get("command")
+            if not isinstance(raw_command, str) or not raw_command.strip():
+                raise ValueError("Custom server creation requires an execution command")
+            server_command = raw_command.strip()
+            if len(server_command) > 2048 or any(
+                ch in server_command for ch in ("\n", "\r", "\x00")
+            ):
+                raise ValueError("Custom server execution command must be a single line")
 
         stop_command = data.get("stop_command", "")
         if stop_command == "":
@@ -731,6 +746,35 @@ class Controller:
                     new_server_path,
                     server_exe,
                 )
+        elif data["create_type"] == "custom":
+            if root_create_data["create_type"] == "import_server":
+                ServersController.set_import(new_server_id)
+                existing_archive_path = self.file_helper.get_absolute_path(
+                    IMPORT_PATH, create_data["archive_name"]
+                )
+                if not self.helper.is_path_within(
+                    IMPORT_PATH, Path(existing_archive_path).resolve()
+                ):
+                    return logger.error(TRAVERSAL_ERROR)
+                self.import_helper.import_zipped_server(
+                    existing_archive_path,
+                    new_server_path,
+                    create_data["archive_internal_path"],
+                    monitoring_port,
+                    new_server_id,
+                    data["create_type"],
+                )
+            executable_update = (
+                root_create_data.get("executable_update")
+                if isinstance(root_create_data.get("executable_update"), dict)
+                else {}
+            )
+            update_url = str(executable_update.get("url") or "").strip()
+            if executable_update.get("enabled") and update_url.startswith("https://"):
+                server_obj = self.servers.get_server_obj(new_server_id)
+                server_obj.executable_update_url = update_url
+                server_obj.update_watcher = True
+                self.servers.update_server(server_obj)
         exec_user = self.users.get_user_by_id(int(user_id))
         captured_roles = data.get("roles", [])
         # These lines create a new Role for the Server with full permissions
@@ -1101,7 +1145,7 @@ class Controller:
         new_server_path = self.helper.wtol_path(new_server_path)
         new_server_path = os.path.join(new_server_path, "servers")
         WebSocketManager().broadcast_page(
-            "/panel/panel_config", "move_status", "Checking dir"
+            "/mallard/settings/panel", "move_status", "Checking dir"
         )
         current_master = self.helper.wtol_path(
             HelpersManagement.get_master_server_dir()
@@ -1111,7 +1155,7 @@ class Controller:
                 "Admin tried to change server dir to current server dir. Canceling..."
             )
             WebSocketManager().broadcast_page(
-                "/panel/panel_config",
+                "/mallard/settings/panel",
                 "move_status",
                 "done",
             )
@@ -1122,14 +1166,14 @@ class Controller:
                 " current server dir. This will result in a copy loop."
             )
             WebSocketManager().broadcast_page(
-                "/panel/panel_config",
+                "/mallard/settings/panel",
                 "move_status",
                 "done",
             )
             return
 
         WebSocketManager().broadcast_page(
-            "/panel/panel_config", "move_status", "Checking permissions"
+            "/mallard/settings/panel", "move_status", "Checking permissions"
         )
         if not self.helper.ensure_dir_exists(new_server_path):
             WebSocketManager().broadcast_user(
@@ -1157,7 +1201,7 @@ class Controller:
             )
             if os.path.isdir(server_path):
                 WebSocketManager().broadcast_page(
-                    "/panel/panel_config",
+                    "/mallard/settings/panel",
                     "move_status",
                     f"Moving {server.get('server_name')}",
                 )
@@ -1198,7 +1242,7 @@ class Controller:
         self.servers.init_all_servers()
         self.helper.dir_migration = False
         WebSocketManager().broadcast_page(
-            "/panel/panel_config",
+            "/mallard/settings/panel",
             "move_status",
             "done",
         )

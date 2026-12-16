@@ -3,7 +3,6 @@
   import {
     AlertTriangle,
     Check,
-    ExternalLink,
     Info,
     LoaderCircle,
     LockKeyhole,
@@ -229,11 +228,10 @@
           <span class="pill">{displayName}</span>
           <span class="pill" class:pill-ok={data?.webhooks.length}>{data?.webhooks.length ?? 0} configured</span>
         </div>
-        <p class="head-sub">Outbound notifications delivered by Crafty's preserved webhook engine · URLs are write-only secrets and never returned to the browser</p>
+        <p class="head-sub">Outbound notifications delivered by Crafty's webhook engine · URLs are write-only secrets and never returned to the browser</p>
       </div>
       <div class="head-actions">
         <button class="icon-btn" onclick={() => load(true)} aria-label="Refresh webhooks" title="Refresh"><RefreshCw size={15} class={loading ? 'spin' : ''} /></button>
-        <button class="btn" onclick={() => window.location.assign(`/panel/server_webhooks?id=${serverId}`)}><ExternalLink size={12} /> Legacy webhooks</button>
         <button class="btn btn-primary" onclick={openCreate} disabled={denied || !data}><Plus size={13} /> New webhook</button>
       </div>
     </header>

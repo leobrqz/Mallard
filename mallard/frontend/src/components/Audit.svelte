@@ -98,7 +98,7 @@
     </header>
 
     {#if denied}
-      <div class="state"><LockKeyhole size={22} /><h2>Superuser access required</h2><p>The audit log is limited to superuser accounts by Crafty's preserved audit endpoint.</p><button class="btn" onclick={() => navigate('/mallard/settings')}>Back to Settings</button></div>
+      <div class="state"><LockKeyhole size={22} /><h2>Superuser access required</h2><p>The audit log is limited to superuser accounts by the backend audit endpoint.</p><button class="btn" onclick={() => navigate('/mallard/settings')}>Back to Settings</button></div>
     {:else if error && !entries.length}
       <div class="state"><AlertTriangle size={22} /><h2>Could not load audit log</h2><p>{error}</p><button class="btn" onclick={load}>Try again</button></div>
     {:else}
@@ -145,7 +145,7 @@
         {#if filtered.length > shown.length}
           <div class="more-row"><button class="btn" onclick={() => (visible += 150)}>Show 150 more ({filtered.length - shown.length} remaining)</button></div>
         {/if}
-        <p class="footer-note">Audit entries are read from Crafty's preserved <code>logs/audit.log</code>; Mallard never stores credentials or webhook URLs in this view.</p>
+        <p class="footer-note">Audit entries are read from the backend's <code>logs/audit.log</code>; Mallard never stores credentials or webhook URLs in this view.</p>
       {/if}
     {/if}
   </div>

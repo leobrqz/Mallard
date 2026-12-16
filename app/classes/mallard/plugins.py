@@ -274,6 +274,169 @@ def list_worlds(server_path: Path) -> list[dict]:
     return worlds[:50]
 
 
+WORLD_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
+class WorldActionError(Exception):
+    def __init__(self, message: str, code: str, http_status: int = 400) -> None:
+        super().__init__(message)
+        self.message = message
+        self.code = code
+        self.http_status = http_status
+
+
+def _safe_world_name(value: object, field: str = "World folder name") -> str:
+    if not isinstance(value, str):
+        raise WorldActionError(f"{field} must be text", "INVALID_WORLD")
+    name = value.strip()
+    if not WORLD_NAME_RE.match(name) or name in (".", "..") or ".." in name:
+        raise WorldActionError(
+            f"{field} must be 1-64 letters, numbers, dots, underscores or dashes without path separators",
+            "INVALID_WORLD",
+        )
+    return name
+
+
+def _world_dir(server_path: Path, name: object) -> tuple[Path, str]:
+    root = Path(server_path).resolve()
+    safe = _safe_world_name(name)
+    world_dir = (root / safe).resolve()
+    if world_dir.parent != root or not world_dir.is_dir() or not (world_dir / "level.dat").is_file():
+        raise WorldActionError("World folder was not found on this server", "WORLD_NOT_FOUND", 404)
+    return world_dir, safe
+
+
+def _world_size(path: Path) -> int:
+    total = 0
+    for dirpath, _dirnames, filenames in os.walk(path):
+        for filename in filenames:
+            try:
+                total += os.path.getsize(os.path.join(dirpath, filename))
+            except OSError:
+                continue
+    return total
+
+
+def backup_world(
+    server_path: Path,
+    name: object,
+    backup_base: str | os.PathLike,
+    server_id: str,
+) -> dict:
+    world_dir, safe = _world_dir(server_path, name)
+    target_dir = Path(backup_base) / "worlds" / str(server_id)
+    target_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    filename = f"{safe}-{stamp}.zip"
+    target = target_dir / filename
+    suffix = 1
+    while target.exists():
+        filename = f"{safe}-{stamp}-{suffix}.zip"
+        target = target_dir / filename
+        suffix += 1
+    estimated = _world_size(world_dir)
+    try:
+        free = shutil.disk_usage(target_dir).free
+    except OSError:
+        free = estimated
+    if free < estimated + 16 * 1024 * 1024:
+        raise WorldActionError(
+            "Not enough free disk space to create a recoverable world backup",
+            "NO_SPACE",
+            507,
+        )
+    created_at = datetime.now().isoformat(timespec="seconds")
+    try:
+        with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            for dirpath, _dirnames, filenames in os.walk(world_dir):
+                for file_name in filenames:
+                    file_path = Path(dirpath) / file_name
+                    if file_path.is_symlink():
+                        continue
+                    arcname = Path(safe) / file_path.relative_to(world_dir)
+                    try:
+                        archive.write(file_path, arcname.as_posix())
+                    except OSError:
+                        continue
+    except Exception as exc:
+        try:
+            target.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise WorldActionError(
+            f"Could not create the world backup archive: {exc}",
+            "WORLD_BACKUP_FAILED",
+            500,
+        ) from exc
+    return {
+        "filename": filename,
+        "size_bytes": int(target.stat().st_size),
+        "created_at": created_at,
+        "store": f"backups/worlds/{server_id}/{filename}",
+    }
+
+
+def rename_world(server_path: Path, name: object, new_name: object) -> dict:
+    world_dir, safe = _world_dir(server_path, name)
+    new_safe = _safe_world_name(new_name, "New world folder name")
+    if new_safe == safe:
+        raise WorldActionError("The new world name is the same as the current name", "INVALID_WORLD")
+    target = world_dir.parent / new_safe
+    if target.exists():
+        raise WorldActionError("A folder with that name already exists on the server", "WORLD_EXISTS", 409)
+    updated_properties = False
+    try:
+        world_dir.rename(target)
+    except OSError as exc:
+        raise WorldActionError(f"Could not rename the world folder: {exc}", "WORLD_RENAME_FAILED", 500)
+    props = Path(server_path) / "server.properties"
+    try:
+        if props.is_file():
+            raw = props.read_text(encoding="utf-8", errors="replace")
+            lines = raw.splitlines()
+            changed = False
+            out = []
+            for line in lines:
+                if line.startswith("level-name="):
+                    if line.split("=", 1)[1].strip() == safe:
+                        line = f"level-name={new_safe}"
+                        changed = True
+                out.append(line)
+            if changed:
+                temp = props.with_suffix(props.suffix + ".mallard-tmp")
+                temp.write_text("\n".join(out) + ("\n" if raw.endswith("\n") else ""), encoding="utf-8")
+                os.replace(temp, props)
+                updated_properties = True
+    except OSError:
+        updated_properties = False
+    return {"name": safe, "new_name": new_safe, "updated_properties": updated_properties}
+
+
+def delete_world(
+    server_path: Path,
+    name: object,
+    confirm_name: object,
+    backup_base: str | os.PathLike,
+    server_id: str,
+) -> dict:
+    world_dir, safe = _world_dir(server_path, name)
+    if not isinstance(confirm_name, str) or confirm_name.strip() != safe:
+        raise WorldActionError(
+            "Type the world folder name exactly to confirm deletion",
+            "CONFIRM_MISMATCH",
+        )
+    backup = backup_world(server_path, safe, backup_base, server_id)
+    try:
+        shutil.rmtree(world_dir)
+    except OSError as exc:
+        raise WorldActionError(
+            f"The world backup was created, but deleting the folder failed: {exc}",
+            "WORLD_DELETE_FAILED",
+            500,
+        )
+    return {"name": safe, "backup": backup}
+
+
 # ---------------------------------------------------------------------------
 # Recoverable plugin backups
 # ---------------------------------------------------------------------------

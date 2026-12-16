@@ -1,0 +1,51 @@
+PASS Servers page lists real server cards with overview details :: S
+Survival
+Online
+Minecraft Java
+Paper 1.21.4
+World: Survival
+
+Mallard disposable test
+
+Players
+2/10 online· Steve, Alex
+Telemetry
+TPS not reported · Paper bridge not installed
+Alerts
+No active alerts
+Backup
+2026-12-16_0
+PASS Servers page exposes Create server action for superuser
+PASS sidebar exposes All servers navigation
+PASS Custom platform offers raw command and import modes
+PASS Create server form shows inline validation error :: Server name must be 2-64 characters.
+PASS custom raw-command server is created from the UI :: a4c01db9-c209-4d58-839d-109b312a1ce7
+PASS created server overview opens and lists in API
+PASS custom server persists its execution command and custom type :: {'type': 'custom', 'cmd': 'cmd /c echo mallard-custom-probe'}
+PASS new custom server appears on Servers page :: S
+Survival
+Online
+Minecraft Java
+Paper 1.21.4
+World: Survival
+
+Mallard disposable test
+
+Players
+2/10 online· Alex, Steve
+Telemetry
+TPS not reported · Paper bridge not installed
+Alerts
+No active alerts
+PASS browser chunked upload completes for a >5 MB server archive :: Uploaded mallard-ui-import-395077.zip
+PASS Java import server is created from the UI :: 15dbaf56-4433-494e-b0ce-e2d171dfcd53
+PASS imported server directory receives extracted server.jar :: C:\Users\Conta\AppData\Local\Temp\mallard-107\crafty\servers\15dbaf56-4433-494e-b0ce-e2d171dfcd53
+PASS mobile Servers page no horizontal overflow :: {'sw': 390, 'iw': 390}
+PASS mobile Create server page no horizontal overflow :: {'sw': 390, 'iw': 390}
+PASS no page errors in servers/create test :: []
+PASS viewer without SERVER_CREATION does not see New server button
+PASS viewer sees honest permission-required state on Create server
+PASS temporary custom server deleted with files
+PASS temporary imported server deleted with files
+
+TOTAL 19 PASS 19 FAIL 0

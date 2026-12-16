@@ -854,7 +854,7 @@ class TasksManager:
                     # There are clients
                     try:
                         WebSocketManager().broadcast_page(
-                            "/panel/dashboard",
+                            "/mallard/servers",
                             "update_host_stats",
                             {
                                 "cpu_usage": host_stats.get("cpu_usage"),
@@ -875,7 +875,7 @@ class TasksManager:
                     # malformed JSON or missing keys that we are selecting for here.
                     except (JSONDecodeError, AttributeError, TypeError):
                         WebSocketManager().broadcast_page(
-                            "/panel/dashboard",
+                            "/mallard/servers",
                             "update_host_stats",
                             {
                                 "cpu_usage": host_stats.get("cpu_usage"),

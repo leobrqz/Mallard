@@ -1,0 +1,6 @@
+panel 200 text/plain; version=0.0.4; charset=utf-8 1231 ['python_gc_objects_collected_total{generation="0"} 12865.0', 'python_gc_objects_collected_total{generation="1"} 1903.0']
+host 200 text/plain; version=0.0.4; charset=utf-8 168 ['CPU_Usage 0.7', 'Mem_Usage 56.7']
+server 200 text/plain; version=0.0.4; charset=utf-8 639 ['CPU_Usage{server_id="6063880d-1ff5-4616-95ac-601fd7c190da"} 1.57', 'Mem_Usage{server_id="6063880d-1ff5-4616-95ac-601fd7c190da"} 3.0']
+viewer_panel 200
+viewer_host 403
+viewer_server 200

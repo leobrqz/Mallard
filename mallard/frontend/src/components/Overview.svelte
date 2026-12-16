@@ -32,6 +32,12 @@
   import type { MeData, OverviewData, ServerRow } from '../lib/types';
   import { bytes, formatDateTime, formatTime, initials, parseLogLevel, relativeTime } from '../lib/format';
 
+  type OverviewStatsExt = OverviewData['stats'] & {
+    live_pending?: boolean;
+    source?: 'live' | 'database' | null;
+  };
+  type OverviewDataExt = Omit<OverviewData, 'stats'> & { stats: OverviewStatsExt };
+
   let {
     me,
     server,
@@ -49,12 +55,14 @@
   } = $props();
 
   let TimelineChart = $state<any>(null);
-  let data = $state<OverviewData | null>(null);
+  let data = $state<OverviewDataExt | null>(null);
   let loading = $state(true);
   let error = $state('');
   let actionBusy = $state<string | null>(null);
   let lastLoaded = $state<number>(0);
   let pollTimer: number | null = null;
+  let livePendingTimer: number | null = null;
+  let liveRetry = 0;
   let reqSeq = 0;
 
   const ranges = [
@@ -68,11 +76,24 @@
     const seq = ++reqSeq;
     if (!silent) loading = true;
     try {
-      const next = await api<OverviewData>(`/servers/${serverId}/overview?range=${range}`);
+      const next = await api<OverviewDataExt>(`/servers/${serverId}/overview?range=${range}`);
       if (seq !== reqSeq) return;
       data = next;
       error = '';
       lastLoaded = Date.now();
+      if (next.stats?.live_pending) {
+        if (liveRetry < 3) {
+          liveRetry += 1;
+          if (livePendingTimer === null) {
+            livePendingTimer = window.setTimeout(() => {
+              livePendingTimer = null;
+              load(true);
+            }, 700);
+          }
+        }
+      } else {
+        liveRetry = 0;
+      }
     } catch (err) {
       if (seq !== reqSeq) return;
       if (!data) error = err instanceof Error ? err.message : 'Could not load server overview';
@@ -84,6 +105,11 @@
   $effect(() => {
     serverId;
     range;
+    if (livePendingTimer !== null) {
+      window.clearTimeout(livePendingTimer);
+      livePendingTimer = null;
+    }
+    liveRetry = 0;
     load();
   });
 
@@ -105,6 +131,10 @@
     window.addEventListener('mallard-server-changed', onServerChanged);
     return () => {
       if (pollTimer) window.clearInterval(pollTimer);
+      if (livePendingTimer !== null) {
+        window.clearTimeout(livePendingTimer);
+        livePendingTimer = null;
+      }
       window.removeEventListener('mallard-server-changed', onServerChanged);
     };
   });
@@ -114,6 +144,15 @@
   const running = $derived(Boolean(stats?.running));
   const canCommand = $derived(Boolean(perms?.commands));
   const displayName = $derived(data?.server.name ?? server?.name ?? 'Server');
+  const sourceLabel = $derived(
+    stats?.live_pending
+      ? 'refreshing live sample…'
+      : stats?.source === 'live'
+        ? 'live cache'
+        : stats?.source === 'database'
+          ? 'last Crafty sample'
+          : ''
+  );
 
   const alerts = $derived.by(() => {
     const list: { tone: 'warn' | 'danger' | 'info'; title: string; detail: string }[] = [];
@@ -144,7 +183,7 @@
       list.push({
         tone: 'warn',
         title: 'Telemetry is stale',
-        detail: `The last Crafty sample is from ${formatDateTime(stats.sampled_at)}. Values may not reflect the current state.`
+        detail: `The last live sample is from ${stats.sampled_at ? formatDateTime(stats.sampled_at) : 'an unknown time'}. The panel may have lost contact with the server or the sample is stale. Values may not reflect the current state.`
       });
     }
     if (!data.backup.latest_success) {
@@ -245,6 +284,8 @@
           {stats?.description ?? 'No MOTD reported'}
           {#if stats?.world_name}<span class="dot-sep">·</span> World {stats.world_name}{/if}
           {#if stats?.sampled_at}<span class="dot-sep">·</span> Sampled {relativeTime(stats.sampled_at)}{/if}
+          {#if sourceLabel}<span class="dot-sep">·</span> {sourceLabel}{/if}
+          {#if stats?.stale}<span class="dot-sep stale">· stale</span>{/if}
         </p>
       </div>
       <div class="head-actions">
@@ -518,8 +559,8 @@
                 Open Backups <ArrowRight size={12} />
               </button>
             {:else}
-              <button class="link-btn small" onclick={() => window.location.assign(`/panel/server_backup?id=${serverId}`)}>
-                Manage backups in Crafty <ArrowRight size={12} />
+              <button class="link-btn small" onclick={() => navigate(`/mallard/servers/${serverId}/backups`)}>
+                Manage backups <ArrowRight size={12} />
               </button>
             {/if}
           </section>
@@ -595,6 +636,9 @@
   .dot-sep {
     margin: 0 6px;
     color: var(--faint);
+  }
+  .stale {
+    color: var(--warn);
   }
   .head-actions {
     display: flex;

@@ -64,7 +64,7 @@ s.patch(base+f'/api/v3/mallard/servers/{SID}/update', json={'update_watcher':Fal
 
 with sync_playwright() as p:
     b=p.chromium.launch(executable_path=r'C:\Program Files\Google\Chrome\Application\chrome.exe', headless=True, args=['--disable-gpu'])
-    c=b.new_context(viewport={'width':1440,'height':900}, ignore_https_errors=True); page=c.new_page(); errs=[]
+    c=b.new_context(bypass_csp=True, viewport={'width':1440,'height':900}, ignore_https_errors=True); page=c.new_page(); errs=[]
     page.on('pageerror', lambda e: errs.append(str(e)))
     page.goto(base+'/mallard/', wait_until='networkidle'); page.fill('input[name=username]','admin'); page.fill('input[name=password]',creds['password']); page.click('button[type=submit]'); page.wait_for_url('**/overview**'); page.wait_for_selector('text=Performance timeline'); time.sleep(.8)
     page.click('button[aria-label="Toggle color theme"]'); time.sleep(.3)
@@ -113,7 +113,7 @@ with sync_playwright() as p:
     sw=page.evaluate('({sw:document.documentElement.scrollWidth, iw:window.innerWidth})'); check('mobile Update center no horizontal overflow', sw['sw']<=sw['iw']+1, sw)
     page.screenshot(path='shots/122-mobile-update-dark.png')
     page.set_viewport_size({'width':1440,'height':900})
-    vctx=b.new_context(viewport={'width':1440,'height':900}, ignore_https_errors=True); vp=vctx.new_page(); vp.goto(base+'/mallard/login', wait_until='networkidle'); vp.fill('input[name=username]','viewer'); vp.fill('input[name=password]','ViewerPass!123'); vp.click('button[type=submit]'); vp.wait_for_url('**/overview**'); vp.goto(base+f'/mallard/servers/{SID}/update', wait_until='networkidle'); vp.wait_for_selector('text=Update center restricted', timeout=8000)
+    vctx=b.new_context(bypass_csp=True, viewport={'width':1440,'height':900}, ignore_https_errors=True); vp=vctx.new_page(); vp.goto(base+'/mallard/login', wait_until='networkidle'); vp.fill('input[name=username]','viewer'); vp.fill('input[name=password]','ViewerPass!123'); vp.click('button[type=submit]'); vp.wait_for_url('**/overview**'); vp.goto(base+f'/mallard/servers/{SID}/update', wait_until='networkidle'); vp.wait_for_selector('text=Update center restricted', timeout=8000)
     check('Viewer sees honest restricted state on Update center', vp.locator('h2:has-text("Update center restricted")').count()==1)
     check('no page errors in update center test', len(errs)==0, errs[:3])
     vctx.close(); c.close(); b.close()

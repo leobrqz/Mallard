@@ -324,11 +324,11 @@ mod tests {
         )
         .unwrap()
         .apply_env_overrides(env(&[
-            ("MALLARD_URL", "http://127.0.0.1:8080/panel"),
+            ("MALLARD_URL", "http://127.0.0.1:8080/mallard"),
             ("MALLARD_API_TOKEN", "env-token"),
         ]))
         .unwrap();
-        assert_eq!(cfg.url.as_str(), "http://127.0.0.1:8080/panel/");
+        assert_eq!(cfg.url.as_str(), "http://127.0.0.1:8080/mallard/");
         assert_eq!(cfg.api_token.as_deref(), Some("env-token"));
     }
 

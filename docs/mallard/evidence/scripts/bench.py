@@ -37,7 +37,7 @@ out['host_stats']=s.get(base+'/api/v2/crafty/stats/').json()['data']
 
 with sync_playwright() as p:
     b=p.chromium.launch(executable_path=r'C:\Program Files\Google\Chrome\Application\chrome.exe', headless=True, args=['--disable-gpu'])
-    c=b.new_context(viewport={'width':1440,'height':900}, ignore_https_errors=True); page=c.new_page()
+    c=b.new_context(bypass_csp=True, viewport={'width':1440,'height':900}, ignore_https_errors=True); page=c.new_page()
     t0=time.perf_counter(); page.goto(base+'/mallard/', wait_until='networkidle'); out['login_page_load_ms']=round((time.perf_counter()-t0)*1000,1)
     page.fill('input[name=username]','admin'); page.fill('input[name=password]',creds['password'])
     t0=time.perf_counter(); page.click('button[type=submit]'); page.wait_for_url('**/overview**'); page.wait_for_selector('text=Performance timeline'); out['login_to_overview_usable_ms']=round((time.perf_counter()-t0)*1000,1)

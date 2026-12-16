@@ -1,0 +1,49 @@
+PASS tray executable exists :: C:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\tray\target\release\mallard-tray.exe
+PASS tray creates hidden host window :: 20974812
+PASS second tray instance is blocked by real single-instance dialog :: OK
+Mallard Tray is already running.
+
+Look for the duck icon in the Windows notification area (system tray).
+PASS duplicate instance exits while the first stays alive
+PASS tray menu opens real Server status dialog :: OK
+Mallard Tray — Server status
+
+Panel: Online (4.11.1)
+URL: https://127.0.0.1:8443/
+API token: configured (hidden)
+Last checked: just now
+
+Game: Running — 0 players online
+Servers monitored: 1 server (1 running, 0 stopped, 0 crashed, 0 unk
+PASS tray menu opens real Recent alerts dialog :: OK
+Mallard Tray — Recent alerts
+
+Active alerts from the latest check: None.
+
+Recent events observed by the tray: None since the tray started.
+
+Alerts are derived locally from real Mallard API responses and live only in this tray session; th
+PASS tray menu Refresh now keeps the tray alive
+PASS tray Exit opens real Windows confirmation dialog :: OK
+Cancelar
+Mallard Tray — Exit confirmation
+
+These game servers are running or their state cannot be confirmed:
+  • Survival — running — 0/10 players online
+
+Exiting closes only the Mallard tray icon. The Mallard panel and its game servers keep running; conne
+PASS Exit confirmation lists running server and player count :: OK
+Cancelar
+Mallard Tray — Exit confirmation
+
+These game servers are running or their state cannot be confirmed:
+  • Survival — running — 0/10 players online
+
+Exiting closes only the Mallard tray icon. The Mallard panel and its game servers keep running; conne
+PASS Exit confirmation states panel and game servers keep running
+PASS Cancel keeps the tray process and window alive
+PASS second Exit request also shows confirmation :: 16453098
+PASS confirming OK exits the tray cleanly :: 0
+PASS backend stays online after tray exits :: 200
+
+TOTAL 14 PASS 14 FAIL 0

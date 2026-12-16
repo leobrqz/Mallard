@@ -12,6 +12,7 @@ import base64
 import binascii
 import html
 import io
+import ipaddress
 import json
 import logging
 import os
@@ -22,10 +23,11 @@ import time
 import zipfile
 import typing as t
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import orjson
+import tornado.ioloop
 import tornado.web
 from croniter import croniter
 from urllib.parse import urlparse
@@ -33,12 +35,15 @@ from urllib.parse import urlparse
 from app.classes.helpers.helpers import Helpers
 from app.classes.mallard.bridge import get_bridge_provider
 from app.classes.mallard.catalog import build_catalog
+from app.classes.mallard.live_cache import get_live_cache
 from app.classes.mallard.monitoring import (
     DEFAULT_RULES,
     get_active_alerts,
     get_alert_events,
     get_collector,
+    get_correlation_data,
     get_history,
+    get_host_history,
     get_monitoring_stats,
     get_player_profiles,
     load_config as load_monitoring_config,
@@ -52,7 +57,10 @@ from app.classes.mallard.plugins import (
     MAX_JAR_BYTES,
     ModrinthError,
     SAFE_JAR_RE,
+    WorldActionError,
+    backup_world,
     create_plugin_backup,
+    delete_world,
     download_jar,
     extract_game_version,
     get_plugin_backup,
@@ -65,6 +73,7 @@ from app.classes.mallard.plugins import (
     modrinth_version_download,
     modrinth_versions,
     parse_plugin_jar,
+    rename_world,
     restore_plugin_backup,
 )
 from app.classes.mallard.spark import (
@@ -76,10 +85,11 @@ from app.classes.mallard.spark import (
     report_store_path,
     save_report_references,
 )
+from app.classes.models.crafty_permissions import EnumPermissionsCrafty
 from app.classes.models.server_permissions import EnumPermissionsServer
 from app.classes.shared.server import SERVER_DETAIL_URL, ServerOutBuf
 from app.classes.web.base_api_handler import BaseApiHandler
-from app.classes.web.base_handler import BaseHandler
+from app.classes.web.base_handler import BaseHandler, _origin_matches_host
 from app.classes.web.webhooks.webhook_factory import WebhookFactory
 from app.classes.web.websocket_handler import WebSocketHandler
 from app.classes.shared.websocket_manager import WebSocketManager
@@ -94,10 +104,12 @@ BINARY_SUFFIXES = {
     ".jar", ".zip", ".gz", ".tar", ".rar", ".7z", ".png", ".jpg", ".jpeg", ".gif",
     ".webp", ".ico", ".class", ".dll", ".so", ".exe", ".bin", ".sqlite", ".db",
 }
-LIVE_STATS_CACHE: dict[str, tuple[float, dict]] = {}
 TELEMETRY_CACHE: dict[str, tuple[float, dict]] = {}
+BACKUP_SUMMARY_CACHE: dict[str, tuple[float, dict]] = {}
 TAG_RE = re.compile(r"<[^>]+>")
 BR_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
+LOG_TS_RE = re.compile(r"^\[(\d{2}):(\d{2}):(\d{2})(?:\s+[A-Z]+)?\]")
+WORLD_ACTION_LIMIT_BYTES = 8 * 1024 * 1024
 
 
 def _html_lines_to_plain(fragment: str) -> list[str]:
@@ -210,19 +222,31 @@ class MallardApiHandler(BaseApiHandler):
     async def _telemetry(self, server_id: str) -> dict:
         now = time.monotonic()
         cached = TELEMETRY_CACHE.get(server_id)
-        if cached and now - cached[0] < 2.0:
+        if cached and now - cached[0] < (2.0 if cached[1].get("available") else 3.0):
             return dict(cached[1])
         provider = get_bridge_provider()
-        getter = getattr(provider, "telemetry", None)
-        if getter is None:
-            result = {"available": False, "reason": "Paper telemetry bridge not configured"}
+        # A configured-but-unreachable bridge is reported by the health check;
+        # skip the telemetry request entirely while it is known unavailable.
+        try:
+            status = await provider.status(server_id)
+        except Exception:
+            status = {"available": False, "reason": "Paper telemetry bridge not available"}
+        if not status.get("available"):
+            result = {
+                "available": False,
+                "reason": status.get("reason") or "Paper telemetry bridge not available",
+            }
         else:
-            try:
-                raw = await getter(server_id)
-                result = raw if isinstance(raw, dict) else {"available": False, "reason": "Paper telemetry unavailable"}
-            except Exception as exc:
-                logger.debug("Mallard telemetry failed: %s", exc)
-                result = {"available": False, "reason": "Paper telemetry unavailable"}
+            getter = getattr(provider, "telemetry", None)
+            if getter is None:
+                result = {"available": False, "reason": "Paper telemetry bridge not configured"}
+            else:
+                try:
+                    raw = await getter(server_id)
+                    result = raw if isinstance(raw, dict) else {"available": False, "reason": "Paper telemetry unavailable"}
+                except Exception as exc:
+                    logger.debug("Mallard telemetry failed: %s", exc)
+                    result = {"available": False, "reason": "Paper telemetry unavailable"}
         TELEMETRY_CACHE[server_id] = (now, result)
         return dict(result)
 
@@ -241,6 +265,14 @@ class MallardApiHandler(BaseApiHandler):
         )
         return False
 
+    def _can_create_server(self, auth_data) -> bool:
+        if not auth_data:
+            return False
+        try:
+            return bool(EnumPermissionsCrafty.SERVER_CREATION in (auth_data[1] or []))
+        except Exception:
+            return False
+
     def _stats_for(self, server_id: str) -> dict:
         srv = self.controller.servers.get_server_obj_optional(server_id)
         if srv is None:
@@ -253,7 +285,10 @@ class MallardApiHandler(BaseApiHandler):
             live_running = bool(srv.check_running())
         except Exception:
             live_running = False
+        cache = get_live_cache(self.controller, self.controller.project_root)
         if not live_running:
+            if cache.get(server_id) is not None:
+                cache.invalidate(server_id)
             if db_stats:
                 # Never report a stopped process as online just because the
                 # 30-second statistics snapshot has not been written yet.
@@ -263,34 +298,56 @@ class MallardApiHandler(BaseApiHandler):
                     db_stats["max"] = 0
                     db_stats["players"] = "[]"
                     db_stats["cpu"] = 0
+                db_stats["_source"] = "database"
                 return db_stats
             return {}
-        now = time.monotonic()
-        cached = LIVE_STATS_CACHE.get(server_id)
-        if cached and now - cached[0] < 3.5:
-            return dict(cached[1])
-        try:
-            live = srv.get_raw_server_stats(server_id)
-        except Exception as exc:
-            logger.debug("Mallard live stats failed: %s", exc)
-            live = None
+        cache.touch(server_id)
+        live = cache.get(server_id)
         if isinstance(live, dict) and live.get("running"):
             live = dict(live)
-            live["crashed"] = bool(db_stats.get("crashed"))
-            live["created"] = datetime.now()
+            live["crashed"] = bool(db_stats.get("crashed")) and not live_running
+            live["_source"] = "live"
             if not live.get("mem_raw"):
                 live["mem_raw"] = _parse_mem_bytes(live.get("mem"))
-            LIVE_STATS_CACHE[server_id] = (now, live)
-            return dict(live)
+            return live
+        # The shared background cache has not produced its first sample yet
+        # (for example immediately after server start or backend boot). Serve
+        # Crafty's last database snapshot or an honest running/empty pending
+        # snapshot right away; the client refetches once the background sample
+        # lands, so request handlers never block for process CPU sampling.
         if db_stats:
-            if db_stats.get("running"):
-                db_stats["running"] = False
-                db_stats["online"] = 0
-                db_stats["max"] = 0
-                db_stats["players"] = "[]"
-                db_stats["cpu"] = 0
-            return db_stats
-        return {}
+            data = dict(db_stats)
+            was_running = bool(db_stats.get("running"))
+            data["running"] = True
+            data["crashed"] = False
+            if not was_running:
+                data["online"] = 0
+                data["max"] = 0
+                data["players"] = "[]"
+                data["cpu"] = 0
+            data["created"] = db_stats.get("created") or datetime.now()
+            data["_source"] = "database"
+            data["_live_pending"] = True
+            return data
+        return {
+            "id": server_id,
+            "running": True,
+            "crashed": False,
+            "online": 0,
+            "max": 0,
+            "players": "[]",
+            "cpu": 0,
+            "mem": 0,
+            "mem_raw": 0,
+            "mem_percent": 0,
+            "version": None,
+            "desc": None,
+            "started": None,
+            "world_name": None,
+            "created": datetime.now(),
+            "_source": "database",
+            "_live_pending": True,
+        }
 
     def _stats_payload(self, stats: dict) -> dict:
         if not stats:
@@ -310,13 +367,16 @@ class MallardApiHandler(BaseApiHandler):
                 "sampled_at": None,
                 "stale": True,
                 "available": False,
+                "source": None,
+                "live_pending": False,
             }
         sampled = stats.get("created")
+        source = stats.get("_source") or ("database" if sampled is not None else None)
         stale = True
         if sampled is not None:
             try:
                 age = (datetime.now() - sampled).total_seconds()
-                stale = age > 120
+                stale = age > (45 if source == "live" else 120)
             except Exception:
                 stale = False
         players = _parse_players(stats.get("players"))
@@ -342,28 +402,40 @@ class MallardApiHandler(BaseApiHandler):
             "sampled_at": _iso(sampled),
             "stale": stale,
             "available": True,
+            "source": source,
+            "live_pending": bool(stats.get("_live_pending")),
         }
 
-    def _server_row(self, auth_data, server: dict, with_perms=True) -> dict:
+    def _server_row(self, auth_data, server: dict, with_perms=True, stats: dict | None = None) -> dict:
         server_id = str(server["server_id"])
-        stats = self._stats_payload(self._stats_for(server_id))
+        stats = stats if stats is not None else self._stats_payload(self._stats_for(server_id))
         row = {
             "id": server_id,
             "name": str(server.get("server_name") or "Server"),
             "type": str(server.get("type") or "unknown"),
             "running": stats["running"],
+            "crashed": stats["crashed"],
+            "available": stats["available"],
             "online": stats["online"],
             "max": stats["max"],
             "version": stats["version"],
             "description": stats["description"],
+            "world_name": stats.get("world_name"),
             "sampled_at": stats["sampled_at"],
             "stale": stats["stale"] if stats["available"] else True,
+            "source": stats.get("source"),
         }
         if with_perms:
             row["permissions"] = self._server_perms(auth_data, server_id)
         return row
 
     def _server_data(self, auth_data, server_id: str) -> dict:
+        try:
+            row = self.controller.servers.get_server_data_by_id(server_id)
+            if isinstance(row, dict) and row:
+                return row
+        except Exception:
+            pass
         for row in self.controller.servers.get_all_defined_servers():
             if str(row["server_id"]) == server_id:
                 return row
@@ -493,7 +565,18 @@ class MallardApiHandler(BaseApiHandler):
             )
         return records
 
+    def _invalidate_backup_summary(self, server_id: str | None = None) -> None:
+        if server_id is None:
+            BACKUP_SUMMARY_CACHE.clear()
+        else:
+            BACKUP_SUMMARY_CACHE.pop(str(server_id), None)
+
     def _backup_summary(self, server_id: str) -> dict:
+        cache_key = str(server_id)
+        now = time.monotonic()
+        cached = BACKUP_SUMMARY_CACHE.get(cache_key)
+        if cached and now - cached[0] < 2.0:
+            return cached[1]
         records = self._backup_records(server_id)
         latest_success = None
         latest_key = ""
@@ -530,7 +613,9 @@ class MallardApiHandler(BaseApiHandler):
                     "file_count": len(files),
                 }
             )
-        return {"latest_success": latest_success, "configured": pending[:10]}
+        result = {"latest_success": latest_success, "configured": pending[:10]}
+        BACKUP_SUMMARY_CACHE[cache_key] = (now, result)
+        return result
 
     def _host_payload(self) -> t.Optional[dict]:
         try:
@@ -607,9 +692,171 @@ class MallardMeHandler(MallardApiHandler):
                         "upstream": "Crafty Controller 4",
                     },
                     "bridge": bridge_status,
+                    "can_create_server": self._can_create_server(auth_data),
                 },
             },
         )
+
+
+class MallardServersOverviewHandler(MallardApiHandler):
+    """Compact cards for the dedicated Servers overview page."""
+
+    async def get(self):
+        auth_data = self.authenticate_user()
+        if not auth_data:
+            return
+        servers = list(auth_data[0] or [])
+        get_collector(self.controller, self.helper, self.controller.project_root)
+        rows = []
+        for server in servers:
+            server_id = str(server["server_id"])
+            stats = self._stats_payload(self._stats_for(server_id))
+            try:
+                backup = self._backup_summary(server_id).get("latest_success")
+            except Exception:
+                backup = None
+            try:
+                telemetry = await self._telemetry(server_id)
+            except Exception:
+                telemetry = {"available": False, "reason": "Paper telemetry unavailable"}
+            row = self._server_row(auth_data, server, with_perms=True, stats=stats)
+            row["players"] = stats.get("players") or []
+            row["active_alerts"] = get_active_alerts(
+                self.controller.project_root, server_id
+            )
+            row["latest_backup"] = backup
+            row["telemetry"] = telemetry
+            rows.append(row)
+        rows.sort(key=lambda item: (not bool(item.get("running")), str(item.get("name") or "").lower()))
+        self.finish_json(
+            200,
+            {
+                "status": "ok",
+                "data": {
+                    "servers": rows,
+                    "can_create_server": self._can_create_server(auth_data),
+                },
+            },
+        )
+
+
+class MallardServerOptionsHandler(MallardApiHandler):
+    """Creation options for the native Create server flow."""
+
+    def get(self):
+        auth_data = self.authenticate_user()
+        if not auth_data:
+            return
+        if not self._can_create_server(auth_data):
+            return self.finish_json(
+                403,
+                {
+                    "status": "error",
+                    "error": "NOT_AUTHORIZED",
+                    "error_data": "Creating servers requires Crafty's Create servers permission",
+                },
+            )
+        data = {}
+        try:
+            data = self.controller.big_bucket.get_bucket_data() or {}
+        except Exception as exc:
+            logger.debug("Mallard server option bucket read failed: %s", exc)
+            data = {}
+        if not isinstance(data, dict):
+            data = {}
+        categories = []
+        for cat_id, cat in data.items():
+            if not isinstance(cat, dict):
+                continue
+            types = []
+            for type_id, type_data in (cat.get("types") or {}).items():
+                if not isinstance(type_data, dict):
+                    continue
+                versions = [str(v) for v in (type_data.get("versions") or {}).keys()]
+                if not versions:
+                    continue
+                types.append({"id": str(type_id), "versions": versions, "count": len(versions)})
+            categories.append(
+                {
+                    "id": str(cat_id),
+                    "label": str(
+                        cat.get("friendly_name")
+                        or self.CATEGORY_LABELS.get(str(cat_id))
+                        or str(cat_id).replace("_", " ").title()
+                    ),
+                    "types": types,
+                }
+            )
+        cache_last_refreshed = None
+        try:
+            cache_path = self.helper.big_bucket_minecraft_cache
+            with open(cache_path, "r", encoding="utf-8") as cache_file:
+                cache_last_refreshed = str(json.load(cache_file).get("last_refreshed") or "") or None
+        except Exception:
+            cache_last_refreshed = None
+        imports = []
+        try:
+            upload_dir = Path(self.controller.project_root) / "import" / "upload"
+            if upload_dir.is_dir():
+                for entry in sorted(upload_dir.iterdir(), key=lambda p: p.name.lower()):
+                    if entry.is_file() and entry.suffix.lower() == ".zip":
+                        stat = entry.stat()
+                        imports.append(
+                            {
+                                "name": entry.name,
+                                "size_bytes": int(stat.st_size),
+                                "modified_at": _iso(datetime.fromtimestamp(stat.st_mtime)),
+                            }
+                        )
+        except Exception:
+            imports = []
+        roles = []
+        if self.is_superuser(auth_data):
+            try:
+                for role in self.controller.roles.get_all_roles():
+                    roles.append({"id": int(role.role_id), "name": str(role.role_name)})
+            except Exception:
+                roles = []
+        self.finish_json(
+            200,
+            {
+                "status": "ok",
+                "data": {
+                    "can_create": True,
+                    "platforms": [
+                        {"id": "minecraft_java", "label": "Minecraft Java", "monitoring_type": "minecraft_java", "default_port": 25565, "modes": ["download", "import"]},
+                        {"id": "minecraft_bedrock", "label": "Minecraft Bedrock", "monitoring_type": "minecraft_bedrock", "default_port": 19132, "modes": ["download", "import"]},
+                        {"id": "hytale", "label": "Hytale", "monitoring_type": "hytale", "default_port": 5520, "modes": ["download", "import"]},
+                        {"id": "steam_cmd", "label": "SteamCMD", "monitoring_type": "steam_cmd", "default_port": 25565, "modes": ["download"]},
+                        {"id": "custom", "label": "Custom process", "monitoring_type": "none", "default_port": 0, "modes": ["raw", "import"]},
+                    ],
+                    "minecraft_java": {
+                        "categories": categories,
+                        "cache_available": bool(categories),
+                        "cache_last_refreshed": cache_last_refreshed,
+                    },
+                    "roles": roles,
+                    "imports": imports,
+                    "defaults": {
+                        "host": "127.0.0.1",
+                        "mem_min": 1,
+                        "mem_max": 2,
+                        "ports": {
+                            "minecraft_java": 25565,
+                            "minecraft_bedrock": 19132,
+                            "hytale": 5520,
+                            "steam_cmd": 25565,
+                            "custom": 0,
+                        },
+                    },
+                },
+            },
+        )
+
+    CATEGORY_LABELS = {
+        "mc_java_servers": "Minecraft servers",
+        "mc_java_proxies": "Minecraft proxies",
+    }
 
 
 class MallardLogoutHandler(MallardApiHandler):
@@ -643,7 +890,7 @@ class MallardOverviewHandler(MallardApiHandler):
             {
                 "status": "ok",
                 "data": {
-                    "server": self._server_row(auth_data, server, with_perms=False),
+                    "server": self._server_row(auth_data, server, with_perms=False, stats=stats),
                     "permissions": perms,
                     "stats": stats,
                     "host": self._host_payload(),
@@ -678,12 +925,13 @@ class MallardTelemetryHandler(MallardApiHandler):
                 {"status": "error", "error": "SERVER_NOT_FOUND", "error_data": "Server not found"},
             )
         telemetry = await self._telemetry(server_id)
+        stats = self._stats_payload(self._stats_for(server_id))
         self.finish_json(
             200,
             {
                 "status": "ok",
                 "data": {
-                    "server": self._server_row(auth_data, server, with_perms=False),
+                    "server": self._server_row(auth_data, server, with_perms=False, stats=stats),
                     "permissions": self._server_perms(auth_data, server_id),
                     "telemetry": telemetry,
                     "sampled_at": _iso(datetime.now()),
@@ -975,6 +1223,14 @@ class MallardActionHandler(MallardApiHandler):
         self.controller.management.send_command(
             auth_data[4]["user_id"], server_id, self.get_remote_ip(), action
         )
+        try:
+            cache = get_live_cache(self.controller, self.controller.project_root)
+            if action == "stop_server":
+                cache.invalidate(server_id)
+            else:
+                cache.touch(server_id)
+        except Exception:
+            pass
         self.finish_json(200, {"status": "ok", "data": {"queued": True, "action": action}})
 
 
@@ -1037,6 +1293,7 @@ class MallardBackupsHandler(MallardApiHandler):
                     "error_data": "Crafty could not create the backup policy",
                 },
             )
+        self._invalidate_backup_summary(server_id)
         self.controller.management.add_to_audit_log(
             auth_data[4]["user_id"],
             f"Created backup policy '{fields['backup_name']}' ({fields['backup_type']}) via Mallard",
@@ -1234,6 +1491,7 @@ class MallardBackupPolicyHandler(MallardBackupCreateMixin):
             source_ip=self.get_remote_ip(),
         )
         self.controller.management.delete_backup_config(backup_id)
+        self._invalidate_backup_summary(server_id)
         self.finish_json(200, {"status": "ok", "data": {"deleted": backup_id}})
 
 
@@ -1282,6 +1540,7 @@ class MallardBackupRunHandler(MallardApiHandler):
             "backup_server",
             backup_id,
         )
+        self._invalidate_backup_summary(server_id)
         self.finish_json(
             200,
             {"status": "ok", "data": {"queued": True, "policy": record["name"], "backup_id": backup_id}},
@@ -1355,6 +1614,7 @@ class MallardBackupRestoreHandler(MallardApiHandler):
             source_ip=self.get_remote_ip(),
         )
         svr.server_restore_threader(backup_id, filename, False)
+        self._invalidate_backup_summary(server_id)
         self.finish_json(
             200, {"status": "ok", "data": {"queued": True, "filename": filename}}
         )
@@ -1397,6 +1657,9 @@ class MallardPlayersHandler(MallardApiHandler):
                 logger.debug("Mallard live player ping failed: %s", exc)
         banned: list[dict] = []
         ops: list[str] = []
+        whitelist: list[dict] = []
+        ip_bans: list[dict] = []
+        whitelist_enabled: bool | None = None
         if perms.get("players"):
             try:
                 raw_banned = self.controller.servers.get_banned_players(server_id)
@@ -1426,6 +1689,53 @@ class MallardPlayersHandler(MallardApiHandler):
                                 ops.append(str(entry["name"])[:32])
             except Exception as exc:
                 logger.debug("Mallard ops.json read failed: %s", exc)
+            try:
+                wl_path = os.path.join(server["path"], "whitelist.json")
+                if os.path.isfile(wl_path):
+                    with open(wl_path, "r", encoding="utf-8") as handle:
+                        raw_wl = json.load(handle)
+                    if isinstance(raw_wl, list):
+                        for entry in raw_wl[:500]:
+                            if isinstance(entry, dict) and entry.get("name"):
+                                whitelist.append(
+                                    {
+                                        "name": str(entry.get("name"))[:32],
+                                        "uuid": str(entry.get("uuid") or "")[:64] or None,
+                                    }
+                                )
+                            elif isinstance(entry, str) and entry.strip():
+                                whitelist.append({"name": entry.strip()[:32], "uuid": None})
+            except Exception as exc:
+                logger.debug("Mallard whitelist.json read failed: %s", exc)
+            try:
+                ipb_path = os.path.join(server["path"], "banned-ips.json")
+                if os.path.isfile(ipb_path):
+                    with open(ipb_path, "r", encoding="utf-8") as handle:
+                        raw_ipb = json.load(handle)
+                    if isinstance(raw_ipb, list):
+                        for entry in raw_ipb[:200]:
+                            if isinstance(entry, dict) and entry.get("ip"):
+                                ip_bans.append(
+                                    {
+                                        "ip": str(entry.get("ip"))[:64],
+                                        "reason": str(entry.get("reason") or "")[:160],
+                                        "source": str(entry.get("source") or "")[:64],
+                                        "created": str(entry.get("created") or "")[:64] or None,
+                                        "expires": str(entry.get("expires") or "")[:64] or None,
+                                    }
+                                )
+            except Exception as exc:
+                logger.debug("Mallard banned-ips.json read failed: %s", exc)
+            try:
+                props_path = os.path.join(server["path"], "server.properties")
+                if os.path.isfile(props_path):
+                    with open(props_path, "r", encoding="utf-8", errors="replace") as handle:
+                        for line in handle:
+                            if line.strip().startswith("white-list="):
+                                whitelist_enabled = line.split("=", 1)[1].strip().lower() == "true"
+                                break
+            except Exception:
+                whitelist_enabled = None
         # Record player sessions from the real server log and compute profiles
         # (skin metadata is rendered client-side; playtime/activity come only
         # from observed join/leave log lines and retained sessions).
@@ -1500,12 +1810,15 @@ class MallardPlayersHandler(MallardApiHandler):
             {
                 "status": "ok",
                 "data": {
-                    "server": self._server_row(auth_data, server, with_perms=False),
+                    "server": self._server_row(auth_data, server, with_perms=False, stats=stats),
                     "permissions": perms,
                     "stats": stats,
                     "online": stats["players"],
                     "banned": banned,
                     "ops": ops,
+                    "whitelist": whitelist,
+                    "ip_bans": ip_bans,
+                    "whitelist_enabled": whitelist_enabled,
                     "profiles": profiles,
                     "tracking": {
                         "retention_days": int(monitor_config["retention_days"]),
@@ -1519,7 +1832,24 @@ class MallardPlayersHandler(MallardApiHandler):
 
 class MallardPlayersActionHandler(MallardApiHandler):
     PLAYER_RE = re.compile(r"^[A-Za-z0-9_]{3,16}$")
-    ACTIONS = {"kick", "ban", "pardon", "op", "deop"}
+    WHITELIST_RE = re.compile(r"^[A-Za-z0-9_]{1,16}$")
+    ACTIONS = {
+        "kick",
+        "ban",
+        "pardon",
+        "op",
+        "deop",
+        "whitelist_add",
+        "whitelist_remove",
+        "whitelist_on",
+        "whitelist_off",
+        "whitelist_reload",
+        "ban_ip",
+        "pardon_ip",
+    }
+    PLAYER_ACTIONS = {"kick", "ban", "pardon", "op", "deop", "whitelist_add", "whitelist_remove"}
+    IP_ACTIONS = {"ban_ip", "pardon_ip"}
+    SWITCH_ACTIONS = {"whitelist_on", "whitelist_off", "whitelist_reload"}
 
     def post(self, server_id: str):
         auth_data = self.authenticate_user()
@@ -1551,20 +1881,44 @@ class MallardPlayersActionHandler(MallardApiHandler):
             )
         action = payload.get("action")
         player = payload.get("player")
+        ip_value = payload.get("ip")
         reason = payload.get("reason") or ""
         if action not in self.ACTIONS:
-            return self.finish_json(
-                400, {"status": "error", "error": "UNKNOWN_ACTION", "error_data": "Action must be kick, ban, pardon, op or deop"}
-            )
-        if not isinstance(player, str) or not self.PLAYER_RE.match(player):
             return self.finish_json(
                 400,
                 {
                     "status": "error",
-                    "error": "INVALID_PLAYER",
-                    "error_data": "Player names must be 3-16 letters, numbers or underscores",
+                    "error": "UNKNOWN_ACTION",
+                    "error_data": "Unknown player action; use kick, ban, pardon, op, deop, whitelist_add, whitelist_remove, whitelist_on, whitelist_off, whitelist_reload, ban_ip or pardon_ip",
                 },
             )
+        target_label = ""
+        if action in self.PLAYER_ACTIONS:
+            regex = self.WHITELIST_RE if action.startswith("whitelist_") else self.PLAYER_RE
+            if not isinstance(player, str) or not regex.match(player):
+                return self.finish_json(
+                    400,
+                    {
+                        "status": "error",
+                        "error": "INVALID_PLAYER",
+                        "error_data": "Player names must be 1-16 letters, numbers or underscores (3-16 for moderation actions)",
+                    },
+                )
+            target_label = player
+        elif action in self.IP_ACTIONS:
+            if not isinstance(ip_value, str):
+                return self.finish_json(
+                    400,
+                    {"status": "error", "error": "INVALID_IP", "error_data": "Enter a valid IPv4 or IPv6 address"},
+                )
+            try:
+                ip_value = str(ipaddress.ip_address(ip_value.strip()))
+            except ValueError:
+                return self.finish_json(
+                    400,
+                    {"status": "error", "error": "INVALID_IP", "error_data": "Enter a valid IPv4 or IPv6 address"},
+                )
+            target_label = ip_value
         if not isinstance(reason, str):
             reason = ""
         reason = re.sub(r"[\x00-\x1f\x7f]+", " ", reason).strip()[:120]
@@ -1574,8 +1928,22 @@ class MallardPlayersActionHandler(MallardApiHandler):
             command = f"pardon {player}"
         elif action == "op":
             command = f"op {player}"
-        else:
+        elif action == "deop":
             command = f"deop {player}"
+        elif action == "whitelist_add":
+            command = f"whitelist add {player}"
+        elif action == "whitelist_remove":
+            command = f"whitelist remove {player}"
+        elif action == "whitelist_on":
+            command = "whitelist on"
+        elif action == "whitelist_off":
+            command = "whitelist off"
+        elif action == "whitelist_reload":
+            command = "whitelist reload"
+        elif action == "ban_ip":
+            command = f"ban-ip {ip_value}" + (f" {reason}" if reason else "")
+        else:
+            command = f"pardon-ip {ip_value}"
 
         svr = self.controller.servers.get_server_obj_optional(server_id)
         if svr is None:
@@ -1592,12 +1960,14 @@ class MallardPlayersActionHandler(MallardApiHandler):
                 {
                     "status": "error",
                     "error": "SERVER_OFFLINE",
-                    "error_data": "Server is offline; the moderation command was not sent",
+                    "error_data": "Server is offline; the action command was not sent",
                 },
             )
         self.controller.management.add_to_audit_log(
             auth_data[4]["user_id"],
-            f"Queued player moderation '{action}' for {player} via Mallard",
+            f"Queued player action '{action}'"
+            + (f" for {target_label}" if target_label else "")
+            + " via Mallard",
             server_id=server_id,
             source_ip=self.get_remote_ip(),
         )
@@ -1607,11 +1977,14 @@ class MallardPlayersActionHandler(MallardApiHandler):
             sent = False
         if not sent:
             return self.finish_json(
-                409, {"status": "error", "error": "SERVER_OFFLINE", "error_data": "Server is offline; the moderation command was not sent"}
+                409, {"status": "error", "error": "SERVER_OFFLINE", "error_data": "Server is offline; the action command was not sent"}
             )
-        self.finish_json(
-            200, {"status": "ok", "data": {"accepted": True, "action": action, "player": player}}
-        )
+        data: dict = {"accepted": True, "action": action}
+        if action in self.PLAYER_ACTIONS:
+            data["player"] = player
+        elif action in self.IP_ACTIONS:
+            data["ip"] = ip_value
+        self.finish_json(200, {"status": "ok", "data": data})
 
 
 class MallardFilesMixin(MallardApiHandler):
@@ -1985,10 +2358,11 @@ class MallardHostHandler(MallardApiHandler):
             except Exception:
                 return default
 
-        vm = _safe(psutil.virtual_memory)
-        swap = _safe(psutil.swap_memory)
-        # psutil 5.9.5 disk_usage can raise SystemError on Python 3.14/Windows;
-        # the standard library shutil.disk_usage is reliable on every platform.
+        cache = get_live_cache(self.controller, self.controller.project_root)
+        snap = cache.host_snapshot() or {}
+        # Fast per-path disk usage can be measured directly; machine-wide
+        # counters come from the shared background worker so no request calls
+        # blocking psutil probes (notably swap_memory's first WMI call).
         disk = _safe(lambda: shutil.disk_usage(os.path.abspath(server["path"])))
         disk_total = getattr(disk, "total", None) if disk else None
         disk_used = getattr(disk, "used", None) if disk else None
@@ -1998,10 +2372,37 @@ class MallardHostHandler(MallardApiHandler):
             if disk_total and disk_used is not None
             else None
         )
-        dio = _safe(psutil.disk_io_counters)
-        net = _safe(psutil.net_io_counters)
-        freq = _safe(psutil.cpu_freq)
-        boot = _safe(psutil.boot_time, 0) or 0
+        mem_total = snap.get("mem_total")
+        mem_used = snap.get("mem_used")
+        mem_percent = snap.get("mem_percent")
+        if mem_total is None:
+            vm = _safe(psutil.virtual_memory)
+            mem_total = getattr(vm, "total", None)
+            mem_used = getattr(vm, "used", None)
+            mem_percent = getattr(vm, "percent", None)
+        boot = snap.get("boot_time") or _safe(psutil.boot_time, 0) or 0
+        cpu_percent = snap.get("cpu_percent")
+        if cpu_percent is None:
+            cpu_percent = _safe(lambda: round(psutil.cpu_percent(interval=None), 2), 0)
+        cpu_logical = snap.get("cpu_cores_logical")
+        if cpu_logical is None:
+            cpu_logical = _safe(psutil.cpu_count, None)
+        cpu_physical = snap.get("cpu_cores_physical")
+        if cpu_physical is None:
+            cpu_physical = _safe(lambda: psutil.cpu_count(logical=False), None)
+        cpu_freq_mhz = snap.get("cpu_freq_mhz")
+        if cpu_freq_mhz is None:
+            freq = _safe(psutil.cpu_freq)
+            cpu_freq_mhz = (
+                round(freq.current, 0)
+                if freq and getattr(freq, "current", None)
+                else None
+            )
+        load_avg = snap.get("load_avg")
+        if load_avg is None:
+            load_avg = list(_safe(psutil.getloadavg, None) or []) or None
+        dio = _safe(psutil.disk_io_counters) if snap.get("disk_read_bytes") is None else None
+        net = _safe(psutil.net_io_counters) if snap.get("net_bytes_sent") is None else None
         stats = self._stats_payload(self._stats_for(server_id))
         srv = self.controller.servers.get_server_obj_optional(server_id)
         process_pid = None
@@ -2014,28 +2415,28 @@ class MallardHostHandler(MallardApiHandler):
                 "data": {
                     "sampled_at": datetime.now().isoformat(),
                     "host": {
-                        "cpu_percent": _safe(lambda: round(psutil.cpu_percent(interval=0.1), 2), 0),
-                        "cpu_cores_logical": _safe(psutil.cpu_count, None),
-                        "cpu_cores_physical": _safe(lambda: psutil.cpu_count(logical=False), None),
-                        "cpu_freq_mhz": round(freq.current, 0) if freq and getattr(freq, "current", None) else None,
-                        "load_avg": list(_safe(psutil.getloadavg, None) or []) or None,
-                        "mem_total": getattr(vm, "total", None),
-                        "mem_used": getattr(vm, "used", None),
-                        "mem_percent": getattr(vm, "percent", None),
-                        "swap_percent": getattr(swap, "percent", None),
+                        "cpu_percent": cpu_percent,
+                        "cpu_cores_logical": cpu_logical,
+                        "cpu_cores_physical": cpu_physical,
+                        "cpu_freq_mhz": cpu_freq_mhz,
+                        "load_avg": load_avg,
+                        "mem_total": mem_total,
+                        "mem_used": mem_used,
+                        "mem_percent": mem_percent,
+                        "swap_percent": snap.get("swap_percent"),
                         "disk_path": os.path.splitdrive(os.path.abspath(server["path"]))[0] + os.sep if os.name == "nt" else "/",
                         "disk_total": disk_total,
                         "disk_used": disk_used,
                         "disk_free": disk_free,
                         "disk_percent": disk_percent,
-                        "disk_read_bytes": getattr(dio, "read_bytes", None),
-                        "disk_write_bytes": getattr(dio, "write_bytes", None),
-                        "disk_read_count": getattr(dio, "read_count", None),
-                        "disk_write_count": getattr(dio, "write_count", None),
-                        "net_bytes_sent": getattr(net, "bytes_sent", None),
-                        "net_bytes_recv": getattr(net, "bytes_recv", None),
-                        "net_packets_sent": getattr(net, "packets_sent", None),
-                        "net_packets_recv": getattr(net, "packets_recv", None),
+                        "disk_read_bytes": snap.get("disk_read_bytes") if snap.get("disk_read_bytes") is not None else getattr(dio, "read_bytes", None),
+                        "disk_write_bytes": snap.get("disk_write_bytes") if snap.get("disk_write_bytes") is not None else getattr(dio, "write_bytes", None),
+                        "disk_read_count": snap.get("disk_read_count") if snap.get("disk_read_count") is not None else getattr(dio, "read_count", None),
+                        "disk_write_count": snap.get("disk_write_count") if snap.get("disk_write_count") is not None else getattr(dio, "write_count", None),
+                        "net_bytes_sent": snap.get("net_bytes_sent") if snap.get("net_bytes_sent") is not None else getattr(net, "bytes_sent", None),
+                        "net_bytes_recv": snap.get("net_bytes_recv") if snap.get("net_bytes_recv") is not None else getattr(net, "bytes_recv", None),
+                        "net_packets_sent": snap.get("net_packets_sent") if snap.get("net_packets_sent") is not None else getattr(net, "packets_sent", None),
+                        "net_packets_recv": snap.get("net_packets_recv") if snap.get("net_packets_recv") is not None else getattr(net, "packets_recv", None),
                         "boot_time": datetime.fromtimestamp(boot).isoformat() if boot else None,
                         "uptime_seconds": max(0, int(time.time() - boot)) if boot else None,
                     },
@@ -2052,6 +2453,49 @@ class MallardHostHandler(MallardApiHandler):
                 },
             },
         )
+
+
+class MallardHostHistoryHandler(MallardApiHandler):
+    def get(self, server_id: str):
+        auth_data = self.authenticate_user()
+        if not auth_data:
+            return
+        if not self._require_server(auth_data, server_id):
+            return
+        try:
+            self._server_data(auth_data, server_id)
+        except KeyError:
+            return self.finish_json(404, {"status": "error", "error": "SERVER_NOT_FOUND", "error_data": "Server not found"})
+        get_collector(self.controller, self.helper, self.controller.project_root)
+        range_key = self.get_query_argument("range", "1h").strip().lower()
+        from_ts = None
+        to_ts = None
+        if range_key not in ("15m", "1h", "6h", "24h", "7d", "30d", "custom"):
+            return self.finish_json(
+                400,
+                {"status": "error", "error": "INVALID_RANGE", "error_data": "Range must be one of 15m, 1h, 6h, 24h, 7d, 30d or custom"},
+            )
+        if range_key == "custom":
+            try:
+                from_ts = int(self.get_query_argument("from"))
+                to_ts = int(self.get_query_argument("to"))
+            except Exception:
+                return self.finish_json(
+                    400,
+                    {"status": "error", "error": "INVALID_RANGE", "error_data": "Custom range requires integer from and to epoch seconds"},
+                )
+        try:
+            history = get_host_history(
+                self.controller.project_root, range_key, from_ts, to_ts
+            )
+        except ValueError as exc:
+            return self.finish_json(
+                400, {"status": "error", "error": "INVALID_RANGE", "error_data": str(exc)}
+            )
+        config = load_monitoring_config(self.controller.project_root)
+        history["retention_days"] = int(config["retention_days"])
+        history["sample_interval_seconds"] = int(config["sample_interval_seconds"])
+        self.finish_json(200, {"status": "ok", "data": history})
 
 
 class MallardIntegrationsHandler(MallardApiHandler):
@@ -2245,7 +2689,8 @@ class MallardAlertsSettingsHandler(MallardApiHandler):
             "ranges": ["15m", "1h", "6h", "24h", "7d", "30d", "custom"],
             "notes": [
                 "Metrics samples are stored in a separate SQLite database (app/config/db/mallard_metrics.sqlite), bounded by retention days and row caps.",
-                "slow_ticks waits honestly for TPS/MSPT telemetry, which is not collected yet.",
+                "The collector stores host CPU/memory/disk free space, disk I/O and network rates, plus per-server process data and Paper telemetry (TPS 1m/5m/15m, MSPT, JVM heap, GC, entities and chunks) when the Mallard Bridge plugin is live.",
+                "low_tps and slow_ticks wait honestly for Paper telemetry and never fabricate values when the bridge is unavailable.",
                 "Discord notifications send compact alert text to the configured webhook; the URL is write-only and never returned by the API.",
             ],
         }
@@ -2410,6 +2855,111 @@ class MallardServerHistoryHandler(MallardApiHandler):
         self.finish_json(200, {"status": "ok", "data": history})
 
 
+def _parse_log_line_time(line: str, now: datetime) -> datetime | None:
+    match = LOG_TS_RE.match(line)
+    if not match:
+        return None
+    hour, minute, second = (int(part) for part in match.groups())
+    try:
+        candidate = now.replace(hour=hour, minute=minute, second=second, microsecond=0)
+    except ValueError:
+        return None
+    if candidate > now + timedelta(minutes=5):
+        candidate -= timedelta(days=1)
+    return candidate
+
+
+def _log_line_level(text: str) -> str:
+    upper = text.upper()
+    if re.search(r"/ERROR\]|/SEVERE\]|/FATAL\]|\bERROR\b|\bFATAL\b|\bSEVERE\b|Exception\b|Caused by:", upper):
+        return "error"
+    if re.search(r"/WARN\]|\bWARN(ING)?\b", upper):
+        return "warn"
+    if re.search(r"\bDEBUG\b|\[DEBUG\]", upper):
+        return "debug"
+    if re.search(r"/INFO\]|\bINFO\b", upper):
+        return "info"
+    return "unknown"
+
+
+class MallardCorrelationHandler(MallardApiHandler):
+    """Line up retained metrics/telemetry, alert events and nearby console lines."""
+
+    def get(self, server_id: str):
+        auth_data = self.authenticate_user()
+        if not auth_data:
+            return
+        if not self._require_server(auth_data, server_id):
+            return
+        try:
+            server = self._server_data(auth_data, server_id)
+        except KeyError:
+            return self.finish_json(404, {"status": "error", "error": "SERVER_NOT_FOUND", "error_data": "Server not found"})
+        try:
+            ts = int(self.get_query_argument("ts"))
+        except Exception:
+            return self.finish_json(
+                400,
+                {"status": "error", "error": "INVALID_TS", "error_data": "Correlation requires a ts epoch second value"},
+            )
+        if ts <= 0:
+            return self.finish_json(
+                400,
+                {"status": "error", "error": "INVALID_TS", "error_data": "Correlation timestamp must be positive"},
+            )
+        try:
+            window = int(self.get_query_argument("window", "60"))
+        except Exception:
+            window = 60
+        window = max(5, min(300, window))
+        try:
+            payload = get_correlation_data(
+                self.controller.project_root, server_id, ts, window
+            )
+        except ValueError as exc:
+            return self.finish_json(
+                400, {"status": "error", "error": "INVALID_CORRELATION", "error_data": str(exc)}
+            )
+        perms = self._server_perms(auth_data, server_id)
+        logs_allowed = bool(perms.get("terminal") or perms.get("logs"))
+        lines_out: list[dict] = []
+        if logs_allowed:
+            try:
+                log_path = Path(server["path"], server.get("log_path") or "logs/latest.log")
+                active = self.helper.resolve_log_path(log_path)
+                if os.path.isfile(active):
+                    with open(active, "r", encoding="utf-8", errors="replace") as handle:
+                        raw_lines = handle.readlines()[-20000:]
+                    around = datetime.fromtimestamp(ts)
+                    from_dt = datetime.fromtimestamp(max(0, ts - window))
+                    to_dt = datetime.fromtimestamp(ts + window)
+                    parsed: list[tuple[int, dict]] = []
+                    for raw in raw_lines:
+                        line = _clean_line(raw)
+                        if not line.strip():
+                            continue
+                        dt = _parse_log_line_time(line, around) or _parse_log_line_time(
+                            line, around + timedelta(days=1)
+                        )
+                        if dt is None or not (from_dt <= dt <= to_dt):
+                            continue
+                        entry = {
+                            "time": dt.isoformat(timespec="seconds"),
+                            "ts": int(dt.timestamp()),
+                            "level": _log_line_level(line),
+                            "text": line[:1000],
+                        }
+                        parsed.append((entry["ts"], entry))
+                    parsed.sort(key=lambda item: item[0])
+                    lines_out = [item[1] for item in parsed[-200:]]
+            except Exception as exc:
+                logger.debug("Mallard correlation log read failed: %s", exc)
+                lines_out = []
+        payload["console_lines"] = lines_out
+        payload["logs_allowed"] = logs_allowed
+        self.finish_json(200, {"status": "ok", "data": payload})
+
+
 class MallardPluginsMixin(MallardApiHandler):
     def _plugins_auth(self, server_id: str, require_config: bool = False):
         auth_data = self.authenticate_user()
@@ -2511,6 +3061,95 @@ class MallardPluginsHandler(MallardPluginsMixin):
                 },
             },
         )
+
+
+class MallardWorldsActionHandler(MallardPluginsMixin):
+    ACTIONS = {"backup", "rename", "delete"}
+
+    def post(self, server_id: str):
+        auth_data, perms, server = self._plugins_auth(server_id, require_config=True)
+        if auth_data is None:
+            return
+        if self._plugin_server_running(server_id):
+            return self.finish_json(
+                409,
+                {
+                    "status": "error",
+                    "error": "SERVER_RUNNING",
+                    "error_data": "Stop the server before backing up, renaming or deleting worlds.",
+                },
+            )
+        try:
+            payload = orjson.loads(self.request.body or b"{}")
+        except Exception:
+            payload = None
+        if not isinstance(payload, dict):
+            return self.finish_json(
+                400, {"status": "error", "error": "INVALID_JSON", "error_data": "Request body must be JSON"}
+            )
+        action = payload.get("action")
+        if action not in self.ACTIONS:
+            return self.finish_json(
+                400,
+                {
+                    "status": "error",
+                    "error": "UNKNOWN_ACTION",
+                    "error_data": "World action must be backup, rename or delete",
+                },
+            )
+        name = payload.get("name")
+        try:
+            server_path = Path(server["path"])
+            if action == "backup":
+                backup = backup_world(
+                    server_path, name, self.helper.backup_path, server_id
+                )
+                result = {
+                    "action": "backup",
+                    "name": str(name).strip(),
+                    "backup": backup,
+                }
+                audit = f"Backed up world '{result['name']}' ({backup['filename']}) via Mallard"
+            elif action == "rename":
+                result = rename_world(server_path, name, payload.get("new_name"))
+                result["action"] = "rename"
+                audit = (
+                    f"Renamed world '{result['name']}' to '{result['new_name']}' via Mallard"
+                )
+            else:
+                result = delete_world(
+                    server_path,
+                    name,
+                    payload.get("confirm_name"),
+                    self.helper.backup_path,
+                    server_id,
+                )
+                result["action"] = "delete"
+                audit = (
+                    f"Deleted world '{result['name']}' (backup {result['backup']['filename']}) via Mallard"
+                )
+        except WorldActionError as exc:
+            return self.finish_json(
+                exc.http_status,
+                {"status": "error", "error": exc.code, "error_data": exc.message},
+            )
+        except Exception as exc:
+            logger.warning("Mallard world action failed: %s", exc)
+            return self.finish_json(
+                500,
+                {
+                    "status": "error",
+                    "error": "WORLD_ACTION_FAILED",
+                    "error_data": "The world action could not be completed",
+                },
+            )
+        self.controller.management.add_to_audit_log(
+            auth_data[4]["user_id"],
+            audit,
+            server_id=server_id,
+            source_ip=self.get_remote_ip(),
+        )
+        self.finish_json(200, {"status": "ok", "data": result})
 
 
 class MallardPluginSearchHandler(MallardPluginsMixin):
@@ -3212,7 +3851,7 @@ class MallardWebhooksMixin(MallardApiHandler):
             "webhook_type": model.webhook_type or "Discord",
             "url_masked": self._mask_webhook_url(model.url or ""),
             "has_url": bool(model.url),
-            "bot_name": model.bot_name or "Crafty Controller",
+            "bot_name": model.bot_name or "Mallard",
             "triggers": triggers,
             "body": model.body or "",
             "color": model.color or "#005cd1",
@@ -3441,6 +4080,7 @@ class MallardSchedulesMixin(MallardApiHandler):
             "next_run": schedule.next_run or "",
             "delay": int(schedule.delay or 0),
             "parent": schedule.parent,
+            "is_reaction": (schedule.interval_type == "reaction"),
         }
 
     def _validate_job_payload(self, server_id: str, payload: dict) -> tuple[dict | None, str]:
@@ -3475,10 +4115,49 @@ class MallardSchedulesMixin(MallardApiHandler):
             command = "backup_server"
         else:
             command = f"{action}_server"
-        enabled = bool(payload.get("enabled", True))
+        enabled = payload.get("enabled", True)
+        if not isinstance(enabled, bool):
+            enabled = bool(enabled)
         one_time = bool(payload.get("one_time", False))
         cron_string = str(payload.get("cron_string") or "").strip()
         interval_type = str(payload.get("interval_type") or "").strip()
+        if interval_type == "reaction":
+            raw_parent = payload.get("parent")
+            if isinstance(raw_parent, bool) or raw_parent is None:
+                return None, "Choose a parent task for the reaction task"
+            try:
+                parent_id = int(raw_parent)
+            except (TypeError, ValueError):
+                return None, "Choose a valid parent task for the reaction task"
+            parent = self._find_schedule(server_id, str(parent_id))
+            if parent is None:
+                return None, "Parent task was not found for this server"
+            if parent.interval_type == "reaction":
+                return None, "Choose a parent task that is not itself a reaction task"
+            delay = payload.get("delay", 0)
+            if isinstance(delay, bool):
+                return None, "Delay must be a whole number of seconds"
+            try:
+                delay = int(delay)
+            except (TypeError, ValueError):
+                return None, "Delay must be a whole number of seconds"
+            if delay < 0 or delay > 86400:
+                return None, "Delay must be between 0 and 86400 seconds"
+            return {
+                "server_id": server_id,
+                "name": name.strip(),
+                "action": action,
+                "command": command,
+                "action_id": action_id,
+                "interval": 1,
+                "interval_type": "reaction",
+                "start_time": "00:00",
+                "cron_string": "",
+                "enabled": enabled,
+                "one_time": False,
+                "parent": parent_id,
+                "delay": delay,
+            }, ""
         interval = payload.get("interval", 1)
         try:
             interval = int(interval)
@@ -3530,7 +4209,7 @@ class MallardSchedulesHandler(MallardSchedulesMixin):
         items = []
         for schedule in schedules:
             item = self._serialize_schedule(schedule)
-            item["can_edit"] = item["interval_type"] != "reaction"
+            item["can_edit"] = True
             items.append(item)
         items.sort(key=lambda s: s["id"])
         stats = self._stats_payload(self._stats_for(server_id))
@@ -3599,10 +4278,32 @@ class MallardScheduleTaskHandler(MallardSchedulesMixin):
         if not isinstance(payload, dict):
             return self.finish_json(400, {"status": "error", "error": "INVALID_JSON", "error_data": "Request body must be JSON"})
         if set(payload.keys()) == {"enabled"}:
-            if schedule.interval_type == "reaction":
-                return self.finish_json(400, {"status": "error", "error": "REACTION_TASK", "error_data": "Reaction tasks are managed from their parent task"})
             try:
-                self.tasks_manager.update_job(str(schedule_id), {"enabled": bool(payload["enabled"])})
+                if schedule.interval_type == "reaction":
+                    action = "command"
+                    command = schedule.command or ""
+                    for candidate in ("start", "stop", "restart", "backup"):
+                        if command == f"{candidate}_server":
+                            action = candidate
+                            break
+                    full_job = {
+                        "server_id": server_id,
+                        "name": schedule.name or "Unnamed task",
+                        "action": action,
+                        "command": command,
+                        "action_id": schedule.action_id,
+                        "interval": int(schedule.interval or 1) or 1,
+                        "interval_type": "reaction",
+                        "start_time": schedule.start_time or "00:00",
+                        "cron_string": "",
+                        "enabled": bool(payload["enabled"]),
+                        "one_time": False,
+                        "parent": schedule.parent,
+                        "delay": int(schedule.delay or 0),
+                    }
+                    self.tasks_manager.update_job(str(schedule_id), full_job)
+                else:
+                    self.tasks_manager.update_job(str(schedule_id), {"enabled": bool(payload["enabled"])})
             except Exception as exc:
                 return self.finish_json(400, {"status": "error", "error": "UPDATE_FAILED", "error_data": str(exc)})
             self.controller.management.add_to_audit_log(
@@ -3612,8 +4313,6 @@ class MallardScheduleTaskHandler(MallardSchedulesMixin):
                 source_ip=self.get_remote_ip(),
             )
             return self.finish_json(200, {"status": "ok", "data": {"id": int(schedule_id), "enabled": bool(payload["enabled"])}})
-        if schedule.interval_type == "reaction":
-            return self.finish_json(400, {"status": "error", "error": "REACTION_TASK", "error_data": "Reaction tasks are edited from the preserved Crafty schedules page"})
         job_data, err = self._validate_job_payload(server_id, payload)
         if job_data is None:
             return self.finish_json(400, {"status": "error", "error": "INVALID_SCHEDULE", "error_data": err})
@@ -3638,17 +4337,41 @@ class MallardScheduleTaskHandler(MallardSchedulesMixin):
         schedule = self._find_schedule(server_id, schedule_id)
         if schedule is None:
             return self.finish_json(404, {"status": "error", "error": "SCHEDULE_NOT_FOUND", "error_data": "Scheduled task not found for this server"})
+        deleted_children: list[int] = []
         try:
+            # Reaction child tasks cannot run without their parent; delete
+            # them together so deleting a task never leaves orphaned reaction
+            # entries behind.
+            for candidate in list(
+                self.controller.management.get_schedules_by_server(server_id)
+            ):
+                if (
+                    candidate.interval_type == "reaction"
+                    and str(candidate.parent) == str(schedule_id)
+                ):
+                    try:
+                        self.tasks_manager.remove_job(str(candidate.schedule_id))
+                        deleted_children.append(int(candidate.schedule_id))
+                    except Exception:
+                        pass
             self.tasks_manager.remove_job(str(schedule_id))
         except Exception as exc:
             return self.finish_json(400, {"status": "error", "error": "DELETE_FAILED", "error_data": str(exc)})
         self.controller.management.add_to_audit_log(
             auth_data[4]["user_id"],
-            f"Deleted scheduled task '{schedule.name}' ({schedule_id}) via Mallard",
+            f"Deleted scheduled task '{schedule.name}' ({schedule_id})"
+            + (f" and {len(deleted_children)} reaction child task(s)" if deleted_children else "")
+            + " via Mallard",
             server_id=server_id,
             source_ip=self.get_remote_ip(),
         )
-        self.finish_json(200, {"status": "ok", "data": {"deleted": int(schedule_id)}})
+        self.finish_json(
+            200,
+            {
+                "status": "ok",
+                "data": {"deleted": int(schedule_id), "deleted_children": deleted_children},
+            },
+        )
 
 
 class MallardScheduleRunHandler(MallardSchedulesMixin):
@@ -3675,24 +4398,53 @@ class MallardScheduleRunHandler(MallardSchedulesMixin):
 
 
 class MallardAccessHandler(MallardApiHandler):
-    """Read-only access overview for superusers; mutations use the preserved
-    validated users/roles API handlers (same session, same authorization)."""
+    """Access overview for superusers and delegated user/role managers.
+
+    Mutations continue to use Crafty's validated users/roles API handlers with
+    the same session and backend authorization checks.
+    """
 
     def get(self):
         auth_data = self.authenticate_user()
         if not auth_data:
             return
-        if not self.is_superuser(auth_data):
+        superuser = bool(self.is_superuser(auth_data))
+        crafty_perms = auth_data[1] or []
+        can_manage_users = superuser or (
+            EnumPermissionsCrafty.USER_CONFIG in crafty_perms
+        )
+        can_manage_roles = superuser or (
+            EnumPermissionsCrafty.ROLES_CONFIG in crafty_perms
+        )
+        if not (can_manage_users or can_manage_roles):
             return self.finish_json(
                 403,
                 {
                     "status": "error",
                     "error": "NOT_AUTHORIZED",
-                    "error_data": "User and role management requires a superuser session",
+                    "error_data": "User and role management requires a superuser session or delegated Crafty user/role configuration permission",
                 },
             )
-        role_rows = list(self.controller.roles.get_all_roles())
-        role_map = {int(r.role_id): str(r.role_name) for r in role_rows}
+        all_role_rows = list(self.controller.roles.get_all_roles())
+        role_map = {int(r.role_id): str(r.role_name) for r in all_role_rows}
+        current_id = str(auth_data[4]["user_id"])
+        if superuser:
+            role_rows = all_role_rows
+            user_rows = list(self.controller.users.get_all_users().execute())
+        else:
+            role_rows = list(
+                self.controller.users.get_managed_roles(int(current_id)).execute()
+            )
+            user_rows = []
+            seen_user_ids: set[str] = set()
+            if can_manage_users:
+                for user_res in self.controller.users.get_managed_users(
+                    int(current_id)
+                ).execute():
+                    key = str(user_res.user_id)
+                    if key not in seen_user_ids:
+                        seen_user_ids.add(key)
+                        user_rows.append(user_res)
         servers = [
             {"id": str(s["server_id"]), "name": str(s["server_name"]), "type": str(s.get("type") or "")}
             for s in self.controller.servers.get_all_defined_servers()
@@ -3725,8 +4477,7 @@ class MallardAccessHandler(MallardApiHandler):
                 }
             )
         users = []
-        current_id = str(auth_data[4]["user_id"])
-        for user_res in self.controller.users.get_all_users().execute():
+        for user_res in user_rows:
             try:
                 role_ids = [int(x) for x in self.controller.users.get_user_roles_id(user_res.user_id)]
             except Exception:
@@ -3764,6 +4515,9 @@ class MallardAccessHandler(MallardApiHandler):
                         {"index": 7, "name": "players", "label": "Players"},
                     ],
                     "session_user_id": current_id,
+                    "is_superuser": superuser,
+                    "can_manage_users": bool(can_manage_users),
+                    "can_manage_roles": bool(can_manage_roles),
                 },
             },
         )
@@ -4145,15 +4899,6 @@ class MallardUpdateApplyHandler(MallardApiHandler):
                 404,
                 {"status": "error", "error": "SERVER_NOT_FOUND", "error_data": "Server not found"},
             )
-        if str(server.get("type") or "") != "minecraft-java":
-            return self.finish_json(
-                400,
-                {
-                    "status": "error",
-                    "error": "UNSUPPORTED_UPDATE",
-                    "error_data": "Automatic executable updates in Mallard are wired for Minecraft Java servers. Use the preserved Update Center for other server types.",
-                },
-            )
         server_obj = self.controller.servers.get_server_obj(server_id)
         url = str(getattr(server_obj, "executable_update_url", "") or "")
         parsed = urlparse(url) if url else None
@@ -4455,6 +5200,10 @@ class MallardPageHandler(BaseHandler):
     """Serve the compiled Svelte SPA from the same origin as the Python backend."""
 
     def get(self, *_args):
+        try:
+            get_live_cache(self.controller, self.controller.project_root)
+        except Exception:
+            pass
         index_path = os.path.join(
             self.helper.webroot, "static", "mallard", "index.html"
         )
@@ -4470,6 +5219,15 @@ class MallardPageHandler(BaseHandler):
         self.set_header("Content-Type", "text/html; charset=utf-8")
         self.set_header("Cache-Control", "no-store")
         self.set_header("X-Content-Type-Options", "nosniff")
+        self.set_header("X-Frame-Options", "DENY")
+        self.set_header("Referrer-Policy", "no-referrer")
+        self.set_header(
+            "Content-Security-Policy",
+            "default-src 'self'; img-src 'self' data: https://mc-heads.net; "
+            "style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; "
+            "connect-src 'self'; font-src 'self' data:; frame-ancestors 'none'; "
+            "base-uri 'self'; form-action 'self'",
+        )
         self.finish(content)
 
 
@@ -4483,7 +5241,71 @@ class MallardLogSocketHandler(WebSocketHandler):
 
     server_id = None
 
+    def _authorize_socket(self, user) -> bool:
+        authorized = self.controller.servers.server_id_authorized(
+            self.server_id, user["user_id"]
+        )
+        if user.get("superuser"):
+            authorized = True
+        if not authorized:
+            return False
+        mask = self.controller.server_perms.get_lowest_api_perm_mask(
+            self.controller.server_perms.get_user_permissions_mask(
+                user["user_id"], self.server_id
+            ),
+            "",
+        )
+        granted = self.controller.server_perms.get_permissions(mask)
+        return EnumPermissionsServer.TERMINAL in granted
+
+    def _check_permissions(self):
+        try:
+            cookie = self.get_cookie("token")
+            _, _, user = self.controller.authentication.check(cookie)
+        except Exception:
+            self._stop_perm_timer()
+            try:
+                self.send_json(
+                    {
+                        "event": "permissions_changed",
+                        "data": {"server_id": self.server_id, "revoked": True},
+                    }
+                )
+            except Exception:
+                pass
+            self.close(1008, "Permissions changed")
+            return
+        try:
+            allowed = self._authorize_socket(user)
+        except Exception:
+            allowed = False
+        if not allowed:
+            self._stop_perm_timer()
+            try:
+                self.send_json(
+                    {
+                        "event": "permissions_changed",
+                        "data": {"server_id": self.server_id, "revoked": True},
+                    }
+                )
+            except Exception:
+                pass
+            self.close(1008, "Permissions changed")
+
+    def _stop_perm_timer(self):
+        timer = getattr(self, "_perm_timer", None)
+        if timer is not None:
+            try:
+                timer.stop()
+            except Exception:
+                pass
+            self._perm_timer = None
+
     def open(self):
+        origin = self.request.headers.get("Origin")
+        if origin and not _origin_matches_host(origin, self.request.host):
+            self.close(1008, "Forbidden")
+            return
         cookie = self.get_cookie("token")
         try:
             _, _, user = self.controller.authentication.check(cookie)
@@ -4495,22 +5317,7 @@ class MallardLogSocketHandler(WebSocketHandler):
             self.close(1008, "Missing server")
             return
         try:
-            authorized = self.controller.servers.server_id_authorized(
-                self.server_id, user["user_id"]
-            )
-            if user.get("superuser"):
-                authorized = True
-            if not authorized:
-                self.close(1008, "Forbidden")
-                return
-            mask = self.controller.server_perms.get_lowest_api_perm_mask(
-                self.controller.server_perms.get_user_permissions_mask(
-                    user["user_id"], self.server_id
-                ),
-                "",
-            )
-            granted = self.controller.server_perms.get_permissions(mask)
-            if EnumPermissionsServer.TERMINAL not in granted:
+            if not self._authorize_socket(user):
                 self.close(1008, "Forbidden")
                 return
         except Exception as exc:
@@ -4521,6 +5328,12 @@ class MallardLogSocketHandler(WebSocketHandler):
         self.page_query_params = {"id": self.server_id}
         WebSocketManager().add_client(self)
         self.send_json({"event": "ready", "data": {"server_id": self.server_id}})
+        try:
+            timer = tornado.ioloop.PeriodicCallback(self._check_permissions, 4000)
+            timer.start()
+            self._perm_timer = timer
+        except Exception:
+            self._perm_timer = None
 
     def send_json(self, payload: dict):
         # Broadcasts can originate from the server reader thread, so use
@@ -4549,6 +5362,7 @@ class MallardLogSocketHandler(WebSocketHandler):
             return
 
     def on_close(self):
+        self._stop_perm_timer()
         WebSocketManager().remove_client(self)
 
 
@@ -4563,6 +5377,8 @@ def mallard_handlers(handler_args):
         (r"/api/v3/mallard/security/?", MallardSecurityHandler, handler_args),
         (r"/api/v3/mallard/support-logs/?", MallardSupportLogsHandler, handler_args),
         (r"/api/v3/mallard/logout/?", MallardLogoutHandler, handler_args),
+        (r"/api/v3/mallard/servers/overview/?", MallardServersOverviewHandler, handler_args),
+        (r"/api/v3/mallard/server-options/?", MallardServerOptionsHandler, handler_args),
         (
             r"/api/v3/mallard/servers/([a-z0-9-]+)/overview/?",
             MallardOverviewHandler,
@@ -4704,6 +5520,11 @@ def mallard_handlers(handler_args):
             handler_args,
         ),
         (
+            r"/api/v3/mallard/servers/([a-z0-9-]+)/correlation/?",
+            MallardCorrelationHandler,
+            handler_args,
+        ),
+        (
             r"/api/v3/mallard/servers/([a-z0-9-]+)/plugins/?",
             MallardPluginsHandler,
             handler_args,
@@ -4761,6 +5582,16 @@ def mallard_handlers(handler_args):
         (
             r"/api/v3/mallard/servers/([a-z0-9-]+)/host/?",
             MallardHostHandler,
+            handler_args,
+        ),
+        (
+            r"/api/v3/mallard/servers/([a-z0-9-]+)/host/history/?",
+            MallardHostHistoryHandler,
+            handler_args,
+        ),
+        (
+            r"/api/v3/mallard/servers/([a-z0-9-]+)/worlds/action/?",
+            MallardWorldsActionHandler,
             handler_args,
         ),
         (

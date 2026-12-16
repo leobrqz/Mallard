@@ -8,6 +8,7 @@
     Cpu,
     Gauge,
     HardDrive,
+    Info,
     LoaderCircle,
     MemoryStick,
     Network,
@@ -16,8 +17,42 @@
     Timer
   } from '@lucide/svelte';
   import { api } from '../lib/api';
+  import { updateQuery } from '../lib/router.svelte';
+  import { themeState } from '../lib/theme.svelte';
   import type { HostData, ServerRow } from '../lib/types';
   import { bytes, formatDateTime, relativeTime } from '../lib/format';
+
+  type HostChartMode = 'overview' | 'disk' | 'network';
+
+  type HostHistoryPoint = {
+    t?: string | null;
+    ts?: number | null;
+    cpu?: number | null;
+    mem_percent?: number | null;
+    disk_free_percent?: number | null;
+    disk_free_bytes?: number | null;
+    disk_read_bps?: number | null;
+    disk_write_bps?: number | null;
+    net_sent_bps?: number | null;
+    net_recv_bps?: number | null;
+    samples?: number | null;
+  };
+
+  type HostHistoryData = {
+    range: string;
+    from?: string | null;
+    to?: string | null;
+    bucket_seconds: number;
+    samples: number;
+    points: HostHistoryPoint[];
+    oldest_sample?: string | null;
+    newest_sample?: string | null;
+    last_collected?: string | null;
+    stale?: boolean;
+    retention_days?: number;
+    sample_interval_seconds?: number;
+    source?: string;
+  };
 
   let {
     server,
@@ -29,12 +64,61 @@
     onRefresh: () => Promise<void> | void;
   } = $props();
 
+  const hostRanges = ['15m', '1h', '6h', '24h', '7d', '30d'];
+  const hostModes: { key: HostChartMode; label: string }[] = [
+    { key: 'overview', label: 'CPU & memory' },
+    { key: 'disk', label: 'Disk I/O' },
+    { key: 'network', label: 'Network' }
+  ];
+
+  function readInitialQuery(): URLSearchParams {
+    try {
+      return new URLSearchParams(window.location.search);
+    } catch {
+      return new URLSearchParams();
+    }
+  }
+
+  function parseEpochParam(raw: string | null): number | null {
+    if (!raw) return null;
+    const n = Number(raw);
+    return Number.isFinite(n) && n > 0 ? Math.floor(n) : null;
+  }
+
+  function epochToInput(epochSeconds: number): string {
+    const d = new Date(epochSeconds * 1000);
+    if (Number.isNaN(d.getTime())) return '';
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  const initialQuery = readInitialQuery();
+  const initialSpan = initialQuery.get('host_span');
+  const initialFrom = parseEpochParam(initialQuery.get('host_from'));
+  const initialTo = parseEpochParam(initialQuery.get('host_to'));
+  const initialCustom = initialSpan === 'custom' && initialFrom !== null && initialTo !== null && initialFrom < initialTo;
+
   let data = $state<HostData | null>(null);
   let loading = $state(true);
   let error = $state('');
   let samples = $state<{ t: number; host: number; proc: number }[]>([]);
   let pollTimer: number | null = null;
+  let hostHistTimer: number | null = null;
   let reqSeq = 0;
+
+  let HostChart = $state<any>(null);
+  let hostRange = $state(initialCustom ? 'custom' : initialSpan && hostRanges.includes(initialSpan) ? initialSpan : '1h');
+  let hostFromEpoch = $state<number | null>(initialCustom ? initialFrom : null);
+  let hostToEpoch = $state<number | null>(initialCustom ? initialTo : null);
+  let hostCustomOpen = $state(false);
+  let hostCustomError = $state('');
+  let hostCustomFromInput = $state(initialCustom && initialFrom !== null ? epochToInput(initialFrom) : '');
+  let hostCustomToInput = $state(initialCustom && initialTo !== null ? epochToInput(initialTo) : '');
+  let hostMode = $state<HostChartMode>('overview');
+  let hostHist = $state<HostHistoryData | null>(null);
+  let hostHistLoading = $state(false);
+  let hostHistError = $state('');
+  let hostHistSeq = 0;
 
   const displayName = $derived(data ? server?.name ?? 'Server' : server?.name ?? 'Server');
 
@@ -53,7 +137,29 @@
       if (seq !== reqSeq) return;
       if (!data) error = err instanceof Error ? err.message : 'Could not load host metrics';
     } finally {
-      loading = false;
+      if (seq === reqSeq) loading = false;
+    }
+  }
+
+  async function loadHostHistory(silent = false) {
+    const seq = ++hostHistSeq;
+    if (!silent) hostHistLoading = true;
+    try {
+      if (hostRange === 'custom' && (hostFromEpoch === null || hostToEpoch === null)) {
+        if (seq === hostHistSeq) hostHistError = 'Choose both a start and an end time for the custom range.';
+        return;
+      }
+      let url = `/servers/${serverId}/host/history?range=${encodeURIComponent(hostRange)}`;
+      if (hostRange === 'custom') url += `&from=${hostFromEpoch}&to=${hostToEpoch}`;
+      const next = await api<HostHistoryData>(url);
+      if (seq !== hostHistSeq) return;
+      hostHist = next;
+      hostHistError = '';
+    } catch (err) {
+      if (seq !== hostHistSeq) return;
+      if (!hostHist) hostHistError = err instanceof Error ? err.message : 'Could not load retained host history';
+    } finally {
+      if (seq === hostHistSeq) hostHistLoading = false;
     }
   }
 
@@ -64,17 +170,96 @@
     load();
   });
 
+  $effect(() => {
+    serverId;
+    hostRange;
+    hostFromEpoch;
+    hostToEpoch;
+    hostHist = null;
+    hostHistError = '';
+    loadHostHistory();
+  });
+
+  function setHostRange(next: string) {
+    hostCustomOpen = false;
+    hostCustomError = '';
+    const same = hostRange === next && hostFromEpoch === null && hostToEpoch === null;
+    hostRange = next;
+    hostFromEpoch = null;
+    hostToEpoch = null;
+    updateQuery({ host_span: next, host_from: null, host_to: null }, true);
+    if (same) loadHostHistory();
+  }
+
+  function toggleHostCustomPanel() {
+    hostCustomError = '';
+    if (!hostCustomOpen) {
+      const now = Math.floor(Date.now() / 1000);
+      if (!hostCustomFromInput) hostCustomFromInput = epochToInput(hostFromEpoch ?? now - 3600);
+      if (!hostCustomToInput) hostCustomToInput = epochToInput(hostToEpoch ?? now);
+    }
+    hostCustomOpen = !hostCustomOpen;
+  }
+
+  function applyHostCustomRange() {
+    hostCustomError = '';
+    if (!hostCustomFromInput || !hostCustomToInput) {
+      hostCustomError = 'Choose both a start and an end time.';
+      return;
+    }
+    const fromMs = new Date(hostCustomFromInput).getTime();
+    const toMs = new Date(hostCustomToInput).getTime();
+    if (!Number.isFinite(fromMs) || !Number.isFinite(toMs)) {
+      hostCustomError = 'Choose both a start and an end time.';
+      return;
+    }
+    const from = Math.floor(fromMs / 1000);
+    const to = Math.floor(toMs / 1000);
+    if (from >= to) {
+      hostCustomError = 'Start time must be earlier than end time.';
+      return;
+    }
+    const unchanged = hostRange === 'custom' && hostFromEpoch === from && hostToEpoch === to;
+    hostCustomOpen = false;
+    hostRange = 'custom';
+    hostFromEpoch = from;
+    hostToEpoch = to;
+    updateQuery({ host_span: 'custom', host_from: String(from), host_to: String(to) }, true);
+    if (unchanged) loadHostHistory();
+  }
+
+  function clearHostCustomRange() {
+    hostCustomOpen = false;
+    hostCustomError = '';
+    const already = hostRange === '1h' && hostFromEpoch === null && hostToEpoch === null;
+    hostRange = '1h';
+    hostFromEpoch = null;
+    hostToEpoch = null;
+    updateQuery({ host_span: '1h', host_from: null, host_to: null }, true);
+    if (already) loadHostHistory();
+  }
+
   function onServerChanged(e: Event) {
-    if ((e as CustomEvent<string>).detail === serverId) load(true);
+    if ((e as CustomEvent<string>).detail === serverId) {
+      load(true);
+      loadHostHistory(true);
+    }
   }
 
   onMount(() => {
+    import('./HostChart.svelte').then((m) => {
+      HostChart = m.default;
+    });
     pollTimer = window.setInterval(() => {
       if (document.visibilityState === 'visible') load(true);
     }, 3000);
+    hostHistTimer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') loadHostHistory(true);
+    }, 30000);
     window.addEventListener('mallard-server-changed', onServerChanged);
     return () => {
       if (pollTimer) window.clearInterval(pollTimer);
+      if (hostHistTimer) window.clearInterval(hostHistTimer);
       window.removeEventListener('mallard-server-changed', onServerChanged);
     };
   });
@@ -105,6 +290,10 @@
   const procPath = $derived(sparkPath(samples.map((s) => s.proc)));
   const h = $derived(data?.host ?? null);
   const proc = $derived(data?.process ?? null);
+  const hostCustomLabel = $derived.by(() => {
+    if (hostRange !== 'custom' || hostFromEpoch === null || hostToEpoch === null) return '';
+    return `${formatDateTime(new Date(hostFromEpoch * 1000).toISOString())} → ${formatDateTime(new Date(hostToEpoch * 1000).toISOString())}`;
+  });
 </script>
 
 <svelte:head><title>{displayName} · Host · Mallard</title></svelte:head>
@@ -200,6 +389,78 @@
         </section>
       </div>
 
+      <section class="section host-history">
+        <div class="section-head">
+          <div>
+            <h2><Clock3 size={15} /> Host history · Mallard store</h2>
+            <p class="sub">Retained host CPU, memory, disk free, disk I/O and network rates from Mallard's bounded collector. Missing samples stay as gaps, never zero.</p>
+          </div>
+          <div class="range-tools">
+            <div class="range-tabs" role="tablist" aria-label="Host history range">
+              {#each hostRanges as r (r)}
+                <button class="range-tab" class:active={hostRange === r} role="tab" aria-selected={hostRange === r} onclick={() => setHostRange(r)}>{r}</button>
+              {/each}
+            </div>
+            <button class="btn small custom-range-toggle" class:active={hostRange === 'custom' || hostCustomOpen} onclick={toggleHostCustomPanel} aria-expanded={hostCustomOpen} title="Choose a custom host history window">
+              <Clock3 size={12} /> Custom range
+            </button>
+          </div>
+        </div>
+        {#if hostCustomOpen}
+          <div class="custom-range-panel">
+            <label class="field">
+              <span>From</span>
+              <input type="datetime-local" bind:value={hostCustomFromInput} disabled={hostHistLoading} />
+            </label>
+            <label class="field">
+              <span>To</span>
+              <input type="datetime-local" bind:value={hostCustomToInput} disabled={hostHistLoading} />
+            </label>
+            <div class="custom-range-actions">
+              <button class="btn btn-primary small" onclick={applyHostCustomRange} disabled={hostHistLoading}>Apply</button>
+              <button class="btn small" onclick={clearHostCustomRange} disabled={hostHistLoading}>Clear</button>
+            </div>
+            {#if hostCustomError}<div class="form-error" role="alert"><AlertTriangle size={13} /><span>{hostCustomError}</span></div>{/if}
+          </div>
+        {/if}
+        <div class="chart-mode-tabs" role="tablist" aria-label="Host history chart mode">
+          {#each hostModes as m (m.key)}
+            <button class="chart-mode-tab" class:active={hostMode === m.key} role="tab" aria-selected={hostMode === m.key} onclick={() => (hostMode = m.key)}>{m.label}</button>
+          {/each}
+        </div>
+        {#if hostHistError && !hostHist}
+          <div class="empty compact error"><AlertTriangle size={16} /><div><strong>Could not load retained host history</strong><p>{hostHistError}</p></div></div>
+        {:else if hostHistLoading && !hostHist}
+          <div class="loading"><LoaderCircle size={16} class="spin" /> Loading retained host samples…</div>
+        {:else if hostHist}
+          {#if hostHist.points.length === 0}
+            <div class="empty">
+              <Clock3 size={18} />
+              <div>
+                <strong>No retained host samples in this range yet</strong>
+                <p>Mallard's background collector records a host sample every {hostHist.sample_interval_seconds ?? 30}s and keeps {hostHist.retention_days ?? 30} days. New samples appear here automatically.</p>
+              </div>
+            </div>
+          {:else if HostChart}
+            <div class="chart-box">
+              <HostChart points={hostHist.points} theme={themeState.theme} range={hostRange} mode={hostMode} />
+            </div>
+          {:else}
+            <div class="empty"><LoaderCircle size={17} class="spin" /><div><strong>Loading chart modules…</strong><p>The retained host samples are ready; chart modules load on demand.</p></div></div>
+          {/if}
+          {#if hostHist.points.length > 0}
+            <p class="chart-note">
+              <Clock3 size={12} /> {hostHist.points.length} buckets from {hostHist.samples} samples · {hostRange === 'custom' ? `custom (${hostCustomLabel})` : hostRange} · bucket {hostHist.bucket_seconds}s · source: Mallard retention store
+              {#if hostHist.last_collected}<span>· last collected {relativeTime(hostHist.last_collected)}</span>{/if}
+              {#if hostHist.stale}<span class="stale">· retained host history is stale</span>{/if}
+            </p>
+            {#if hostHist.oldest_sample || hostHist.newest_sample}
+              <p class="chart-note"><Info size={12} /> Samples {hostHist.oldest_sample ? formatDateTime(hostHist.oldest_sample) : '—'} → {hostHist.newest_sample ? formatDateTime(hostHist.newest_sample) : '—'} · missing samples remain gaps</p>
+            {/if}
+          {/if}
+        {/if}
+      </section>
+
       <div class="grid lower">
         <section class="section">
           <div class="section-head">
@@ -230,7 +491,7 @@
           <div class="section-head">
             <div>
               <h2><Clock3 size={15} /> Crafty host sample</h2>
-              <p class="sub">Last value recorded by the preserved Crafty collector</p>
+              <p class="sub">Last value recorded by the Crafty host collector</p>
             </div>
           </div>
           {#if data.crafty}
@@ -266,10 +527,32 @@
   .grid.lower { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 4px; border-top: 1px solid var(--border); padding-top: 18px; }
   .section { padding-bottom: 22px; min-width: 0; }
   .side { border-left: 1px solid var(--border); padding-left: 22px; }
-  .section-head { margin-bottom: 10px; }
+  .section-head { margin-bottom: 10px; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
   h2 { display: flex; align-items: center; gap: 7px; margin: 0; font-size: 13px; font-weight: 620; letter-spacing: -0.01em; }
   h2 :global(svg) { color: var(--muted); }
   .sub { margin: 3px 0 0; color: var(--muted); font-size: 11.5px; white-space: normal; }
+  .host-history { margin-top: 2px; }
+  .btn.small { height: 27px; padding: 0 8px; font-size: 11.5px; }
+  .range-tools { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 6px; flex: none; }
+  .range-tabs { display: inline-flex; padding: 2px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-elevated); flex: none; }
+  .range-tab { height: 23px; padding: 0 8px; border: none; border-radius: 5px; background: transparent; color: var(--muted); font-size: 11px; font-weight: 570; font-variant-numeric: tabular-nums; }
+  .range-tab:hover { color: var(--text); }
+  .range-tab.active { background: var(--surface-active); color: var(--text); box-shadow: inset 0 0 0 1px var(--border-strong); }
+  .custom-range-toggle.active { border-color: var(--accent-border); color: var(--accent-bright); background: var(--accent-soft); }
+  .custom-range-panel { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; padding: 9px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+  .custom-range-panel .field { display: grid; gap: 4px; font-size: 11px; font-weight: 560; color: var(--muted); }
+  .custom-range-panel input { height: 30px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-elevated); color: var(--text); font-size: 11.5px; outline: none; color-scheme: dark; }
+  .custom-range-panel input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .custom-range-actions { display: flex; gap: 6px; }
+  .form-error { display: flex; align-items: flex-start; gap: 6px; padding: 8px 9px; border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent); border-radius: 6px; background: var(--danger-soft); color: var(--danger); font-size: 11.5px; line-height: 1.4; }
+  .custom-range-panel .form-error { flex-basis: 100%; margin: 0; }
+  .chart-mode-tabs { display: inline-flex; flex-wrap: wrap; gap: 2px; margin-bottom: 8px; padding: 2px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-elevated); }
+  .chart-mode-tab { height: 25px; padding: 0 9px; border: none; border-radius: 5px; background: transparent; color: var(--muted); font-size: 11px; font-weight: 570; }
+  .chart-mode-tab:hover { color: var(--text); }
+  .chart-mode-tab.active { background: var(--surface-active); color: var(--text); box-shadow: inset 0 0 0 1px var(--border-strong); }
+  .chart-box { border: 1px solid var(--border); border-radius: 9px; background: var(--surface); padding: 12px 10px 6px; min-width: 0; }
+  .chart-note { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin: 7px 0 0; color: var(--faint); font-size: 10.5px; }
+  .stale { color: var(--warn); }
   .spark-box { border: 1px solid var(--border); border-radius: 9px; background: var(--surface); padding: 10px 12px 8px; }
   .legend { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; font-size: 11px; color: var(--muted); margin-bottom: 6px; }
   .legend span { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
@@ -290,7 +573,12 @@
   .facts dd { margin: 0; font-weight: 570; text-align: right; color: var(--text-soft); }
   .facts dd.ok { color: var(--accent-bright); }
   .facts dd span { color: var(--faint); font-weight: 450; font-size: 11px; }
-  .empty p { margin: 0; color: var(--muted); font-size: 12px; }
+  .empty { display: flex; align-items: flex-start; gap: 9px; padding: 13px 12px; border: 1px dashed var(--border-strong); border-radius: 8px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+  .empty.compact { padding: 10px 11px; }
+  .empty.error { border-color: color-mix(in srgb, var(--danger) 35%, transparent); color: var(--danger); }
+  .empty :global(svg) { flex: none; margin-top: 1px; }
+  .empty strong { display: block; color: var(--text-soft); font-size: 12.5px; font-weight: 600; }
+  .empty p { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
   .state { margin: 44px auto; max-width: 420px; display: grid; justify-items: center; text-align: center; gap: 7px; color: var(--muted); }
   .state h2 { font-size: 16px; margin-top: 4px; }
   .state p { margin: 0 0 8px; font-size: 13px; line-height: 1.55; }
@@ -307,5 +595,11 @@
   @media (max-width: 680px) {
     .page { padding: 16px 14px 32px; }
     .page-head { flex-direction: column; gap: 10px; }
+    .section-head { flex-wrap: wrap; }
+    .range-tools { justify-content: flex-start; }
+    .custom-range-panel { align-items: stretch; flex-direction: column; }
+    .custom-range-panel .field { width: 100%; }
+    .custom-range-panel input { width: 100%; box-sizing: border-box; }
+    .custom-range-actions .btn { flex: 1; justify-content: center; }
   }
 </style>

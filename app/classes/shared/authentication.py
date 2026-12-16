@@ -73,7 +73,10 @@ class Authentication:
         except TypeError:
             valid_tokens_from_dt = valid_tokens_from_str
         # Convert the string to a datetime object
-        if int(valid_tokens_from_dt.timestamp()) < iat:
+        # JWT iat has one-second precision while valid_tokens_from keeps
+        # microseconds. A token issued in the same second the user was created
+        # (or credentials were rotated) is valid, so compare inclusively.
+        if int(valid_tokens_from_dt.timestamp()) <= iat:
             # Success!
             return key, data, user
         return None

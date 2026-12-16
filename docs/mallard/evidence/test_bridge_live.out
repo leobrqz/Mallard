@@ -10,8 +10,8 @@ PASS backend suggest endpoint proxies real bridge argument suggestions :: (200, 
 PASS backend suggest endpoint proxies real plugin command prefix :: (200, '{"status":"ok","data":{"source":"bridge","suggestions":[{"value":"gamemode","detail":"/gamemode","source":"bridge"},{"value":"gamerule","detail":"/gamerule","so')
 PASS viewer logs-only still rejected 403 from suggest :: 403
 PASS Console UI shows Enhanced mode with real plugin :: Command input
-Local index · Paper 1.21.4
-Enhanced mode · Mallard Bridge
+Local index Â· Paper 1.21.4
+Enhanced mode Â· Mallard Bridge
 2 players in sample
 PASS Real plugin suggestions appear in UI with BRIDGE origin (real Paper commands) :: (['gamemode', 'gamerule', 'defaultgamemode'], ['BRIDGE', 'BRIDGE', 'VANILLA'])
 PASS Real plugin tab-completion suggestions appear for gamemode args :: ['Alex', 'Steve', 'adventure', 'creative', 'spectator', 'survival']

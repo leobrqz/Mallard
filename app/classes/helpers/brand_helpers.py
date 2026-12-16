@@ -3,10 +3,10 @@
 Kept free of Tornado/DB imports so it can be unit-tested in isolation.
 """
 
-STOCK_FULL = "/static/assets/images/logo_long.svg"
-STOCK_SQUARE = "/static/assets/images/crafty-logo-square.svg"
-LOGO_FULL_DIR = "/static/assets/images/logos/full"
-LOGO_SQUARE_DIR = "/static/assets/images/logos/square"
+STOCK_FULL = "/static/mallard/favicon.svg"
+STOCK_SQUARE = "/static/mallard/favicon.svg"
+LOGO_FULL_DIR = "/static/personalization/logos/full"
+LOGO_SQUARE_DIR = "/static/personalization/logos/square"
 
 
 def resolve_brand_paths(settings):
@@ -18,7 +18,7 @@ def resolve_brand_paths(settings):
 
     Returns:
         dict with keys 'full' and 'square', each an absolute /static path.
-        Empty/missing filenames fall back to the stock Crafty logos.
+        Empty/missing filenames fall back to the stock Mallard mark.
     """
     full = settings.get("full") or ""
     square = settings.get("square") or ""

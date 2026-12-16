@@ -34,7 +34,7 @@ mimetypes.init(files=[])
 BACKING_UP_FILE_STR = "backing up file"
 ERROR_BACKING_UP_FILE_STR = "Error backing up file"
 FILE_PATH = "file path"
-SERVER_DETAIL = "/panel/server_detail"
+SERVER_DETAIL = "/mallard/servers"
 PLAIN_TEXT = "text/plain"
 BLAKE3_HASH_LENGTH_BYTES = 128
 
@@ -583,7 +583,7 @@ class FileHelpers:
             results,
         )
         WebSocketManager().broadcast_page_params(
-            "/panel/edit_backup",
+            "/mallard/servers",
             {"id": str(server_id)},
             "backup_status",
             results,
@@ -639,7 +639,7 @@ class FileHelpers:
                     results,
                 )
                 WebSocketManager().broadcast_page_params(
-                    "/panel/edit_backup",
+                    "/mallard/servers",
                     {"id": str(server_id)},
                     "backup_status",
                     results,

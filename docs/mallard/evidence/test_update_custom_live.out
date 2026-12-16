@@ -1,0 +1,11 @@
+PASS temporary Custom-process server created :: (201, '{"status":"ok","data":{"new_server_id":"325fec74-f421-4442-a458-b1d3eb8bcb5c","new_server_uuid":"325fec74-f421-4442-a458-b1d3eb8bcb5c"}}')
+PASS custom server defaults executable to server.jar and keeps command :: {'type': 'custom', 'executable': 'server.jar'}
+PASS native update center loads for non-Java custom server with backup policy :: {'server_type': 'custom', 'executable': 'server.jar', 'has_backup_policy': True, 'has_update_url': False}
+PASS custom HTTPS update URL accepted for custom server :: (200, '{"status":"ok","data":{"server":{"id":"325fec74-f421-4442-a458-b1d3eb8bcb5c","name":"Mallard Update Probe 94568","type":"custom","running":false,"crashed":false')
+PASS apply update accepted (not blocked by server type) and queued :: (200, '{"status":"ok","data":{"queued":true,"action":"update_executable"}}')
+PASS backup + HTTPS download replaced custom server executable :: C:\Users\Conta\AppData\Local\Temp\mallard-107\crafty\servers\325fec74-f421-4442-a458-b1d3eb8bcb5c\server.jar exists=True size=33
+PASS update pipeline clears updating state and completion is audited :: {'updating': False, 'update_available': False, 'has_update_url': True}
+PASS audit records executable update completion :: ["{'level': 'INFO', 'time': '2026-12-16 01:16:20,662', 'log_msg': 'Executable update finished for Mallard Update Probe 945", "{'level': 'INFO', 'time': '2026-12-16 01:16:11,338', 'log_msg': 'issued command update_executable for server Mallard Upd"]
+PASS temporary update server deleted with files :: (200, '{"status":"ok"}')
+
+TOTAL 9 PASS 9 FAIL 0

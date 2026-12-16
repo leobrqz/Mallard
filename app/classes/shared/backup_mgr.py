@@ -316,7 +316,7 @@ class BackupManager:
             }
             if len(WebSocketManager().clients) > 0:
                 WebSocketManager().broadcast_page_params(
-                    "/panel/server_detail",
+                    "/mallard/servers",
                     {"id": str(server.server_id)},
                     "backup_status",
                     results,
@@ -367,7 +367,7 @@ class BackupManager:
         }
         if len(WebSocketManager().clients) > 0:
             WebSocketManager().broadcast_page_params(
-                "/panel/server_detail",
+                "/mallard/servers",
                 {"id": str(server.server_id)},
                 "backup_status",
                 results,

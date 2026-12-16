@@ -21,6 +21,25 @@
   import type { PlanData, PlayerProfile, PlayersData, ServerRow } from '../lib/types';
   import { formatDateTime, formatTime, initials, relativeTime } from '../lib/format';
 
+  type WhitelistEntry = {
+    name: string;
+    uuid?: string | null;
+  };
+
+  type IpBanEntry = {
+    ip: string;
+    reason?: string | null;
+    source?: string | null;
+    created?: string | null;
+    expires?: string | null;
+  };
+
+  type PlayersDataExt = PlayersData & {
+    whitelist?: WhitelistEntry[];
+    ip_bans?: IpBanEntry[];
+    whitelist_enabled?: boolean | null;
+  };
+
   let {
     server,
     serverId,
@@ -31,7 +50,7 @@
     onRefresh: () => Promise<void> | void;
   } = $props();
 
-  let data = $state<PlayersData | null>(null);
+  let data = $state<PlayersDataExt | null>(null);
   let loading = $state(true);
   let error = $state('');
   let busy = $state<string | null>(null);
@@ -41,6 +60,9 @@
   let plan = $state<PlanData | null>(null);
   let planError = $state('');
   let planTimer: number | null = null;
+  let whitelistName = $state('');
+  let ipToBan = $state('');
+  let ipReason = $state('');
 
   const displayName = $derived(data?.server.name ?? server?.name ?? 'Server');
   const perms = $derived(data?.permissions ?? server?.permissions ?? null);
@@ -52,6 +74,10 @@
     return profiles.find((p) => p.name === selectedName) ?? profiles[0];
   });
   const totalRecordedSeconds = $derived(profiles.reduce((sum, p) => sum + Number(p.playtime_seconds || 0), 0));
+  const whitelist = $derived(data?.whitelist ?? []);
+  const ipBans = $derived(data?.ip_bans ?? []);
+  const whitelistEnabled = $derived(data?.whitelist_enabled ?? null);
+  const whitelistStatusLabel = $derived(whitelistEnabled === true ? 'Enabled' : whitelistEnabled === false ? 'Disabled' : 'Unknown');
 
   function formatDuration(seconds: number | null | undefined): string {
     if (seconds === null || seconds === undefined) return '—';
@@ -94,7 +120,7 @@
   async function load(silent = false) {
     if (!silent) loading = true;
     try {
-      data = await api<PlayersData>(`/servers/${serverId}/players`);
+      data = await api<PlayersDataExt>(`/servers/${serverId}/players`);
       error = '';
     } catch (err) {
       if (!data) error = err instanceof Error ? err.message : 'Could not load players';
@@ -171,6 +197,108 @@
     } finally {
       busy = null;
     }
+  }
+
+  async function sendExtraAction(
+    action: string,
+    payload: Record<string, unknown>,
+    busyKey: string,
+    successText: string
+  ): Promise<boolean> {
+    if (busy) return false;
+    busy = busyKey;
+    try {
+      await api(`/servers/${serverId}/players/action`, {
+        method: 'POST',
+        body: JSON.stringify({ action, ...payload })
+      });
+      toast(successText, 'success');
+      afterAction();
+      window.setTimeout(() => load(true), 700);
+      return true;
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Action failed', 'error');
+      return false;
+    } finally {
+      busy = null;
+    }
+  }
+
+  async function addWhitelist(e?: SubmitEvent) {
+    e?.preventDefault();
+    if (!canModerate || busy) return;
+    const name = whitelistName.trim();
+    if (!/^[A-Za-z0-9_]{1,16}$/.test(name)) {
+      toast('Enter a player name (1–16 letters, digits or underscores)', 'error');
+      return;
+    }
+    const ok = await sendExtraAction('whitelist_add', { player: name }, `whitelist_add:${name}`, `Added ${name} to the whitelist`);
+    if (ok) whitelistName = '';
+  }
+
+  function removeWhitelist(entry: WhitelistEntry) {
+    if (!canModerate || busy) return;
+    requestConfirm({
+      title: `Remove ${entry.name} from the whitelist?`,
+      body: 'The player is removed from whitelist.json through the vanilla whitelist remove command. They will not be able to join while the whitelist is enabled.',
+      target: displayName,
+      detail: `Whitelist · ${entry.name}`,
+      confirmLabel: 'Remove from whitelist',
+      onConfirm: async () => {
+        await sendExtraAction('whitelist_remove', { player: entry.name }, `whitelist_remove:${entry.name}`, `Removed ${entry.name} from the whitelist`);
+      }
+    });
+  }
+
+  function setWhitelistEnabled(enabled: boolean) {
+    if (!canModerate || busy) return;
+    const action = enabled ? 'whitelist_on' : 'whitelist_off';
+    void sendExtraAction(action, {}, `whitelist:${action}`, enabled ? 'Whitelist enabled' : 'Whitelist disabled');
+  }
+
+  function reloadWhitelist() {
+    if (!canModerate || busy) return;
+    void sendExtraAction('whitelist_reload', {}, 'whitelist:reload', 'Whitelist reloaded');
+  }
+
+  function banIp(e?: SubmitEvent) {
+    e?.preventDefault();
+    if (!canModerate || busy) return;
+    const ip = ipToBan.trim();
+    if (!ip) {
+      toast('Enter an IP address to ban', 'error');
+      return;
+    }
+    const reason = ipReason.trim();
+    requestConfirm({
+      title: `Ban IP ${ip}?`,
+      body: 'The address is added to banned-ips.json through the vanilla ban-ip command. New connections from this address will be rejected.',
+      target: displayName,
+      detail: `IP ban · ${ip}${reason ? ` · Reason: ${reason}` : ''}`,
+      confirmLabel: 'Ban IP',
+      tone: 'danger',
+      onConfirm: async () => {
+        const ok = await sendExtraAction('ban_ip', { ip, reason }, `ban_ip:${ip}`, `IP ${ip} banned`);
+        if (ok) {
+          ipToBan = '';
+          ipReason = '';
+        }
+      }
+    });
+  }
+
+  function pardonIp(entry: IpBanEntry) {
+    if (!canModerate || busy) return;
+    requestConfirm({
+      title: `Pardon IP ${entry.ip}?`,
+      body: 'The address is removed from banned-ips.json through the vanilla pardon command.',
+      target: displayName,
+      detail: `Banned IP · ${entry.ip}${entry.reason ? ` · ${entry.reason}` : ''}`,
+      confirmLabel: 'Pardon IP',
+      onConfirm: async () => {
+        await sendExtraAction('pardon_ip', { ip: entry.ip }, `pardon_ip:${entry.ip}`, `IP ${entry.ip} unbanned`);
+      }
+    });
   }
 
   function moderate(action: 'kick' | 'ban' | 'op' | 'deop', player: string) {
@@ -585,7 +713,105 @@
         {/if}
       </section>
 
-      <p class="footer-note">Moderation commands are sent through Crafty's authorized console path and recorded in the Crafty audit log. Sessions, playtime and the activity calendar come from real Paper log join/leave lines retained in Mallard's bounded metrics store; ping is not available from Crafty's ping sample. Skins are loaded by the browser from the external mc-heads.net avatar service (no panel credentials are sent) with initials shown offline or if blocked.</p>
+      <section class="section">
+        <div class="section-head">
+          <div>
+            <h2><Shield size={15} /> Whitelist <span class="count-pill">{whitelist.length}</span></h2>
+            <p class="sub">Read from the server's whitelist.json; changes use vanilla whitelist commands through Crafty's console path.</p>
+          </div>
+          <span class="pill" class:pill-ok={whitelistEnabled === true} class:pill-warn={whitelistEnabled === false}>{whitelistStatusLabel}</span>
+        </div>
+        {#if !perms?.players}
+          <div class="empty">
+            <LockKeyhole size={18} />
+            <div><strong>Whitelist is restricted</strong><p>Your role does not have the Players permission on this server, so whitelist entries and controls are not exposed.</p></div>
+          </div>
+        {:else}
+          <div class="entry-toolbar">
+            <div class="entry-toolbar-actions">
+              <button class="btn small" onclick={() => setWhitelistEnabled(true)} disabled={!canModerate || busy !== null || whitelistEnabled === true} title={!canModerate ? 'Requires online server, Players and Commands permissions' : whitelistEnabled === true ? 'Whitelist is already enabled' : 'Enable whitelist'}><Shield size={12} /> Enable whitelist</button>
+              <button class="btn small" onclick={() => setWhitelistEnabled(false)} disabled={!canModerate || busy !== null || whitelistEnabled === false} title={!canModerate ? 'Requires online server, Players and Commands permissions' : whitelistEnabled === false ? 'Whitelist is already disabled' : 'Disable whitelist'}><ShieldOff size={12} /> Disable whitelist</button>
+              <button class="btn small" onclick={reloadWhitelist} disabled={!canModerate || busy !== null} title={!canModerate ? 'Requires online server, Players and Commands permissions' : 'Reload whitelist from disk'}><RefreshCw size={12} /> Reload whitelist</button>
+            </div>
+            <form class="inline-form" onsubmit={addWhitelist}>
+              <input type="text" bind:value={whitelistName} placeholder="Player name" maxlength="16" disabled={!canModerate || busy !== null} aria-label="Whitelist player name" autocomplete="off" spellcheck="false" />
+              <button type="submit" class="btn small btn-primary" disabled={!canModerate || busy !== null || !whitelistName.trim()}>Add player</button>
+            </form>
+          </div>
+          {#if !canModerate}
+            <p class="note"><LockKeyhole size={12} /> Requires online server, Players and Commands permissions for whitelist changes.</p>
+          {/if}
+          {#if whitelist.length === 0}
+            <div class="empty">
+              <Shield size={18} />
+              <div><strong>No whitelisted players</strong><p>whitelist.json has no entries. Add a player above; no names are invented.</p></div>
+            </div>
+          {:else}
+            <ul class="entry-list">
+              {#each whitelist as entry (entry.name)}
+                <li class="entry-row">
+                  <span class="player-avatar tiny">{initials(entry.name)}</span>
+                  <span class="entry-main">
+                    <strong>{entry.name}</strong>
+                    {#if entry.uuid}<span class="mono entry-uuid">{entry.uuid}</span>{/if}
+                  </span>
+                  <button class="btn small btn-danger" onclick={() => removeWhitelist(entry)} disabled={!canModerate || busy !== null} title={!canModerate ? 'Requires online server, Players and Commands permissions' : 'Remove from whitelist'}><UserMinus size={12} /> Remove</button>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        {/if}
+      </section>
+
+      <section class="section">
+        <div class="section-head">
+          <div>
+            <h2><Ban size={15} /> IP bans <span class="count-pill">{ipBans.length}</span></h2>
+            <p class="sub">Read from the server's banned-ips.json; changes use vanilla ban-ip and pardon commands through Crafty's console path.</p>
+          </div>
+        </div>
+        {#if !perms?.players}
+          <div class="empty">
+            <LockKeyhole size={18} />
+            <div><strong>IP ban list is restricted</strong><p>Your role does not have the Players permission on this server, so banned-ips.json entries and controls are not exposed.</p></div>
+          </div>
+        {:else}
+          <form class="ip-form" onsubmit={banIp}>
+            <input type="text" class="mono" bind:value={ipToBan} placeholder="IP address" disabled={!canModerate || busy !== null} aria-label="IP address to ban" autocomplete="off" spellcheck="false" />
+            <input type="text" bind:value={ipReason} placeholder="Reason (optional)" maxlength="256" disabled={!canModerate || busy !== null} aria-label="IP ban reason" />
+            <button type="submit" class="btn small btn-danger" disabled={!canModerate || busy !== null || !ipToBan.trim()}><Ban size={12} /> Ban IP</button>
+          </form>
+          {#if !canModerate}
+            <p class="note"><LockKeyhole size={12} /> Requires online server, Players and Commands permissions for IP ban changes.</p>
+          {/if}
+          {#if ipBans.length === 0}
+            <div class="empty">
+              <Ban size={18} />
+              <div><strong>No IP bans</strong><p>No entries are recorded in banned-ips.json.</p></div>
+            </div>
+          {:else}
+            <div class="table-wrap scroll-thin">
+              <table class="ban-table">
+                <thead><tr><th>IP address</th><th>Reason</th><th>Banned</th><th class="right">Action</th></tr></thead>
+                <tbody>
+                  {#each ipBans as entry (entry.ip)}
+                    <tr>
+                      <td><strong class="mono">{entry.ip}</strong></td>
+                      <td class="reason">{entry.reason || 'No reason recorded'}</td>
+                      <td class="date">{formatCreated(entry.created ?? null)}{#if entry.source}<span class="source">by {entry.source}</span>{/if}{#if entry.expires}<span class="source">expires {formatCreated(entry.expires)}</span>{/if}</td>
+                      <td class="right">
+                        <button class="btn small btn-danger" onclick={() => pardonIp(entry)} disabled={!canModerate || busy !== null} title={!canModerate ? 'Requires online server, Players and Commands permissions' : 'Pardon IP'}><History size={12} /> Pardon</button>
+                      </td>
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
+            </div>
+          {/if}
+        {/if}
+      </section>
+
+      <p class="footer-note">Moderation commands are sent through Crafty's authorized console path and recorded in the Crafty audit log. Whitelist and IP ban changes use the same path and update whitelist.json, banned-players.json and banned-ips.json. Sessions, playtime and the activity calendar come from real Paper log join/leave lines retained in Mallard's bounded metrics store; ping is not available from Crafty's ping sample. Skins are loaded by the browser from the external mc-heads.net avatar service (no panel credentials are sent) with initials shown offline or if blocked.</p>
     {/if}
   </div>
 </div>
@@ -696,6 +922,22 @@
   .date { color: var(--muted); white-space: nowrap; }
   .source { display: block; color: var(--faint); font-size: 10.5px; }
   .note { display: flex; align-items: center; gap: 5px; margin: 8px 0 0; color: var(--warn); font-size: 11px; }
+  .entry-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+  .entry-toolbar-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+  .inline-form { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .inline-form input, .ip-form input { height: 30px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-elevated); color: var(--text); font-size: 12px; outline: none; min-width: 0; }
+  .inline-form input { width: 170px; }
+  .inline-form input:focus, .ip-form input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .inline-form input:disabled, .ip-form input:disabled { opacity: 0.6; }
+  .ip-form { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+  .ip-form input:first-child { width: 190px; }
+  .ip-form input:nth-child(2) { flex: 1; min-width: 160px; }
+  .entry-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); overflow: hidden; }
+  .entry-row { display: flex; align-items: center; gap: 9px; padding: 7px 10px; border-bottom: 1px solid var(--border); }
+  .entry-row:last-child { border-bottom: none; }
+  .entry-main { flex: 1; min-width: 0; display: grid; gap: 1px; }
+  .entry-main strong { font-size: 12.5px; font-weight: 600; color: var(--text-soft); }
+  .entry-uuid { color: var(--faint); font-size: 10px; overflow-wrap: anywhere; }
   .footer-note { margin: 6px 0 0; padding-top: 12px; border-top: 1px solid var(--border); color: var(--faint); font-size: 11px; line-height: 1.5; }
   .state { margin: 36px auto; max-width: 420px; display: grid; justify-items: center; text-align: center; gap: 7px; color: var(--muted); }
   .state h2 { font-size: 16px; margin-top: 4px; }
@@ -717,5 +959,13 @@
     .page { padding: 16px 14px 32px; }
     .page-head { flex-direction: column; gap: 10px; }
     .section-head { flex-wrap: wrap; }
+    .entry-toolbar { align-items: stretch; }
+    .entry-toolbar-actions { width: 100%; }
+    .entry-toolbar-actions .btn { flex: 1; justify-content: center; }
+    .inline-form { width: 100%; }
+    .inline-form input { flex: 1; width: auto; }
+    .inline-form .btn { flex: none; }
+    .ip-form input:first-child, .ip-form input:nth-child(2) { flex: 1 1 100%; width: auto; }
+    .ip-form .btn { width: 100%; justify-content: center; }
   }
 </style>

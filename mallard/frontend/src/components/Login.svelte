@@ -1,10 +1,16 @@
 <script lang="ts">
-  import { Eye, EyeOff, LoaderCircle, LockKeyhole, Moon, Sun, TerminalSquare, Activity, ShieldCheck } from '@lucide/svelte';
+  import { Eye, EyeOff, Fingerprint, LoaderCircle, LockKeyhole, Moon, Sun, TerminalSquare, Activity, ShieldCheck } from '@lucide/svelte';
   import DuckLogo from './DuckLogo.svelte';
-  import { login, ApiError } from '../lib/api';
+  import { login, api, apiV2, ApiError } from '../lib/api';
   import { themeState, toggleTheme } from '../lib/theme.svelte';
   import { navigate } from '../lib/router.svelte';
   import type { MeData } from '../lib/types';
+  import {
+    describePasskeyError,
+    passkeysSupported,
+    prepareRequestOptions,
+    serializeAssertionCredential
+  } from '../lib/webauthn';
 
   let { onAuthenticated, nextPath }: { onAuthenticated: (me: MeData) => void; nextPath?: string } = $props();
 
@@ -15,11 +21,19 @@
   let showPassword = $state(false);
   let needsTotp = $state(false);
   let loading = $state(false);
+  let passkeyLoading = $state(false);
   let error = $state('');
+  const busy = $derived(loading || passkeyLoading);
+
+  function finishSignIn(me: MeData) {
+    onAuthenticated(me);
+    if (nextPath && nextPath !== '/mallard/login') navigate(nextPath, { replace: true });
+    else navigate('/mallard/', { replace: true });
+  }
 
   async function submit(e: SubmitEvent) {
     e.preventDefault();
-    if (loading) return;
+    if (busy) return;
     error = '';
     if (!username.trim() || !password) {
       error = 'Enter your username and password.';
@@ -38,12 +52,8 @@
         needsTotp && mfaMode === 'totp' ? code : undefined,
         needsTotp && mfaMode === 'backup_code' ? code : undefined
       );
-      const me = await fetch('/api/v3/mallard/me', { credentials: 'same-origin' })
-        .then((r) => r.json())
-        .then((j) => j.data as MeData);
-      onAuthenticated(me);
-      if (nextPath && nextPath !== '/mallard/login') navigate(nextPath, { replace: true });
-      else navigate('/mallard/', { replace: true });
+      const me = await api<MeData>('/me');
+      finishSignIn(me);
     } catch (err) {
       if (err instanceof ApiError) {
         error = err.message;
@@ -55,6 +65,45 @@
       }
     } finally {
       loading = false;
+    }
+  }
+
+  async function signInWithPasskey() {
+    if (busy) return;
+    error = '';
+    if (!passkeysSupported()) {
+      error = 'This browser or page context does not support WebAuthn passkeys (HTTPS is required).';
+      return;
+    }
+    passkeyLoading = true;
+    try {
+      const trimmed = username.trim();
+      const body = /^[a-zA-Z0-9_-]{3,20}$/.test(trimmed) ? { username: trimmed } : {};
+      const started = await apiV2<{ challenge_id: string; options: Record<string, unknown> }>(
+        '/auth/passkey/login/options/',
+        { method: 'POST', body: JSON.stringify(body) }
+      );
+      const publicKey = prepareRequestOptions(started.options ?? {});
+      const credential = (await navigator.credentials.get({ publicKey })) as PublicKeyCredential | null;
+      if (!credential) {
+        error = 'Passkey sign-in was canceled.';
+        return;
+      }
+      const credentialJson = serializeAssertionCredential(credential);
+      await apiV2('/auth/passkey/login/verify/', {
+        method: 'POST',
+        body: JSON.stringify({ challenge_id: started.challenge_id, credential: credentialJson })
+      });
+      const me = await api<MeData>('/me');
+      finishSignIn(me);
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'PASSKEY_DISABLED') {
+        error = 'Passkey sign-in is disabled on this server. Ask an administrator to enable it in Settings → Panel configuration.';
+      } else {
+        error = describePasskeyError(err, 'sign-in');
+      }
+    } finally {
+      passkeyLoading = false;
     }
   }
 </script>
@@ -81,7 +130,7 @@
         </p>
       </div>
       <ul class="brand-points">
-        <li><Activity size={15} /><span>Live server health and recent telemetry from Crafty</span></li>
+        <li><Activity size={15} /><span>Live server health and recent telemetry</span></li>
         <li><TerminalSquare size={15} /><span>Streaming console with contextual local completion</span></li>
         <li><ShieldCheck size={15} /><span>Per-server roles enforced by the backend</span></li>
       </ul>
@@ -96,7 +145,7 @@
         <span class="brand-word">Mallard</span>
       </div>
       <h2>Sign in</h2>
-      <p class="form-lede">Use your Crafty Controller account.</p>
+      <p class="form-lede">Use your Mallard account.</p>
 
       <form onsubmit={submit} class="login-form" novalidate>
         <label class="field">
@@ -106,7 +155,7 @@
             name="username"
             autocomplete="username"
             bind:value={username}
-            disabled={loading}
+            disabled={busy}
             spellcheck="false"
             autocapitalize="none"
           />
@@ -119,7 +168,7 @@
               name="password"
               autocomplete="current-password"
               bind:value={password}
-              disabled={loading}
+              disabled={busy}
               placeholder="Enter your password"
             />
             <button
@@ -137,7 +186,7 @@
           <div class="mfa-row">
             <label class="field">
               <span>MFA method</span>
-              <select bind:value={mfaMode} disabled={loading}>
+              <select bind:value={mfaMode} disabled={busy}>
                 <option value="totp">Authenticator app (6-digit code)</option>
                 <option value="backup_code">Backup recovery code</option>
               </select>
@@ -151,7 +200,7 @@
                 autocomplete="one-time-code"
                 maxlength={mfaMode === 'totp' ? 6 : 24}
                 bind:value={totp}
-                disabled={loading}
+                disabled={busy}
                 placeholder={mfaMode === 'totp' ? '6-digit code' : 'ABCD-EFGH-IJKL-MNOP'}
                 spellcheck="false"
                 autocapitalize="characters"
@@ -159,7 +208,7 @@
             </label>
           </div>
         {:else}
-          <button type="button" class="mfa-toggle" onclick={() => { needsTotp = true; totp = ''; }} disabled={loading}>
+          <button type="button" class="mfa-toggle" onclick={() => { needsTotp = true; totp = ''; }} disabled={busy}>
             Signing in with an authenticator or backup code?
           </button>
         {/if}
@@ -171,14 +220,20 @@
           </div>
         {/if}
 
-        <button type="submit" class="login-submit" disabled={loading}>
+        <button type="submit" class="login-submit" disabled={busy}>
           {#if loading}<LoaderCircle size={15} class="spin" /> Signing in…{:else}Sign in{/if}
         </button>
       </form>
 
+      <div class="login-alt">
+        <div class="login-divider"><span>or continue with</span></div>
+        <button type="button" class="passkey-submit" onclick={signInWithPasskey} disabled={busy}>
+          {#if passkeyLoading}<LoaderCircle size={15} class="spin" /> Waiting for passkey…{:else}<Fingerprint size={15} /> Sign in with a passkey{/if}
+        </button>
+      </div>
+
       <div class="login-meta">
-        <span>Session cookie is issued by the local Python backend.</span>
-        <a href="/login">Open legacy Crafty sign-in</a>
+        <span>Session cookie is issued by the local backend.</span>
       </div>
     </div>
   </section>
@@ -382,6 +437,47 @@
   .login-submit:disabled {
     opacity: 0.65;
   }
+  .login-alt {
+    margin-top: 16px;
+    display: grid;
+    gap: 12px;
+  }
+  .login-divider {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--faint);
+    font-size: 11px;
+  }
+  .login-divider::before,
+  .login-divider::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+  }
+  .passkey-submit {
+    height: 38px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    border: 1px solid var(--border-strong);
+    border-radius: 7px;
+    background: var(--surface);
+    color: var(--text-soft);
+    font-size: 13px;
+    font-weight: 580;
+    transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+  }
+  .passkey-submit:hover:not(:disabled) {
+    background: var(--surface-hover);
+    border-color: var(--accent-border);
+    color: var(--text);
+  }
+  .passkey-submit:disabled {
+    opacity: 0.65;
+  }
   .login-meta {
     margin-top: 24px;
     padding-top: 16px;
@@ -390,15 +486,6 @@
     gap: 7px;
     color: var(--faint);
     font-size: 11.5px;
-  }
-  .login-meta a {
-    color: var(--muted);
-    text-decoration: underline;
-    text-decoration-color: var(--border-strong);
-    text-underline-offset: 2px;
-  }
-  .login-meta a:hover {
-    color: var(--text);
   }
   .spin {
     animation: spin 900ms linear infinite;

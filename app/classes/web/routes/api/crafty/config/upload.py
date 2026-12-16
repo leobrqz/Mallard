@@ -17,10 +17,10 @@ IMAGE_MIME_TYPES = [
     "image/webp",
 ]
 
-CUSTOM_GRAPHICS = "app/frontend/static/assets/images/auth/custom"
-EMBED_GRAPHICS = "app/frontend/static/assets/images/embed"
-LOGO_FULL_GRAPHICS = "app/frontend/static/assets/images/logos/full"
-LOGO_SQUARE_GRAPHICS = "app/frontend/static/assets/images/logos/square"
+CUSTOM_GRAPHICS = "app/frontend/static/personalization/auth/custom"
+EMBED_GRAPHICS = "app/frontend/static/personalization/embed"
+LOGO_FULL_GRAPHICS = "app/frontend/static/personalization/logos/full"
+LOGO_SQUARE_GRAPHICS = "app/frontend/static/personalization/logos/square"
 
 
 class APICraftyCustomizeUpload(ApiFilesUploadHandler):

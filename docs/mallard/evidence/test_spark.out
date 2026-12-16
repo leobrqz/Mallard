@@ -16,16 +16,16 @@ Start an authorized profiling session and keep report references with this serve
 PASS Admin sees Start spark profile enabled while server online
 PASS Spark confirmation warns about external upload and timeout :: Start a spark profiling session on Survival?
 
-Target · Survival
+Target Â· Survival
 
 spark samples server threads for the chosen duration and uploads the report to spark.lucko.me, an external service, when the session completes. Profiling c
 PASS Cancelling spark confirmation does not start a session
-PASS spark profiler session running with real timeout and remaining time :: {'started_at': '2026-12-15T15:41:00', 'timeout_seconds': 30, 'elapsed_seconds': 0, 'remaining_seconds': 30, 'wrapping_up': False}
+PASS spark profiler session running with real timeout and remaining time :: {'started_at': '2026-12-16T00:48:47', 'timeout_seconds': 30, 'elapsed_seconds': 0, 'remaining_seconds': 30, 'wrapping_up': False}
 PASS UI polling shows profiling in progress state
 PASS concurrent spark session rejected 409 :: (409, '{"status":"error","error":"SPARK_ALREADY_RUNNING","error_data":"A spark profiler session is already running (~29s remain')
-PASS spark session completes and new report URL retained from real log :: {'url': 'https://spark.lucko.me/qclO0WPBKG', 'id': 'qclO0WPBKG', 'created_at': '2026-12-15T15:41:30', 'source': 'server log'}
+PASS spark session completes and new report URL retained from real log :: {'url': 'https://spark.lucko.me/uTzKfUq4EZ', 'id': 'uTzKfUq4EZ', 'created_at': '2026-12-16T00:49:19', 'source': 'server log'}
 PASS UI polling shows retained report link
-PASS UI report link points to the real spark report URL :: (['https://spark.lucko.me/qclO0WPBKG', 'https://spark.lucko.me/qmkqABhPTh', 'https://spark.lucko.me/kYQIPAMy96', 'https://spark.lucko.me/7NYkETcSEZ'], 'https://spark.lucko.me/qclO0WPBKG')
+PASS UI report link points to the real spark report URL :: (['https://spark.lucko.me/uTzKfUq4EZ', 'https://spark.lucko.me/qclO0WPBKG', 'https://spark.lucko.me/qmkqABhPTh', 'https://spark.lucko.me/kYQIPAMy96'], 'https://spark.lucko.me/uTzKfUq4EZ')
 PASS report reference persisted in bounded per-server store :: C:\Users\Conta\AppData\Local\Temp\mallard-107\crafty\app\config\db\servers\6063880d-1ff5-4616-95ac-601fd7c190da\mallard_spark_reports.json
 PASS mobile Performance spark card no overflow :: {'sw': 390, 'iw': 390}
 PASS Viewer sees spark reports read-only with Commands hint :: spark profiler diagnostics

@@ -39,6 +39,70 @@ def cmd_worlds_list(ctx, args):
     )
 
 
+def cmd_worlds_backup(ctx, args):
+    sid = ctx.resolve_server()
+    name = args.name.strip()
+    summary = (
+        f"Create a recoverable zip backup of world {name!r} on stopped server "
+        f"{ctx.server_label(sid)}"
+    )
+    data = ctx.mutate(
+        "POST",
+        f"/api/v3/mallard/servers/{sid}/worlds/action/",
+        json_body={"action": "backup", "name": name},
+        summary=summary,
+        confirm=True,
+        server_id=sid,
+    )
+    out = dict(data) if isinstance(data, dict) else {"result": data}
+    out["server_id"] = sid
+    return CliResult(out)
+
+
+def cmd_worlds_rename(ctx, args):
+    sid = ctx.resolve_server()
+    name = args.name.strip()
+    new_name = args.new_name.strip()
+    summary = (
+        f"Rename world {name!r} to {new_name!r} on stopped server {ctx.server_label(sid)} "
+        "(the folder is renamed and matching server.properties level-name is updated)"
+    )
+    data = ctx.mutate(
+        "POST",
+        f"/api/v3/mallard/servers/{sid}/worlds/action/",
+        json_body={"action": "rename", "name": name, "new_name": new_name},
+        summary=summary,
+        confirm=True,
+        destructive=True,
+        server_id=sid,
+    )
+    out = dict(data) if isinstance(data, dict) else {"result": data}
+    out["server_id"] = sid
+    return CliResult(out)
+
+
+def cmd_worlds_delete(ctx, args):
+    sid = ctx.resolve_server()
+    name = args.name.strip()
+    summary = (
+        f"Delete world {name!r} on stopped server {ctx.server_label(sid)} "
+        "(a recoverable zip backup is created first, then the world folder is removed)"
+    )
+    data = ctx.mutate(
+        "POST",
+        f"/api/v3/mallard/servers/{sid}/worlds/action/",
+        json_body={"action": "delete", "name": name, "confirm_name": name},
+        summary=summary,
+        confirm=True,
+        destructive=True,
+        strong=True,
+        server_id=sid,
+    )
+    out = dict(data) if isinstance(data, dict) else {"result": data}
+    out["server_id"] = sid
+    return CliResult(out)
+
+
 def cmd_plugins_backups(ctx, args):
     sid = ctx.resolve_server()
     data = _plugins_data(ctx, sid)
@@ -245,6 +309,43 @@ def register(registry: Registry) -> None:
         server_scoped=True,
         output_schema=object_schema({"worlds": {"type": "array"}}),
         columns=["name", "size_bytes", "is_default", "modified_at"],
+    ))
+    registry.add(CommandSpec(
+        name="worlds.backup",
+        summary="Create a recoverable zip backup of a world folder (server must be stopped; Config permission)",
+        handler=cmd_worlds_backup,
+        server_scoped=True,
+        configure=lambda p: p.add_argument("name", metavar="WORLD", help="World folder name from worlds list."),
+        mutating=True,
+        destructive=False,
+        confirm=True,
+        output_schema=object_schema({"action": {"type": "string"}, "name": {"type": "string"}, "backup": {"type": "object"}}),
+    ))
+    registry.add(CommandSpec(
+        name="worlds.rename",
+        summary="Rename a world folder and matching server.properties level-name (server must be stopped)",
+        handler=cmd_worlds_rename,
+        server_scoped=True,
+        configure=lambda p: (
+            p.add_argument("name", metavar="WORLD", help="Existing world folder name."),
+            p.add_argument("new_name", metavar="NEW_NAME", help="New world folder name."),
+        ),
+        mutating=True,
+        destructive=True,
+        confirm=True,
+        output_schema=object_schema({"action": {"type": "string"}, "name": {"type": "string"}, "new_name": {"type": "string"}}),
+    ))
+    registry.add(CommandSpec(
+        name="worlds.delete",
+        summary="Back up and delete a world folder (server must be stopped; strong confirmation)",
+        handler=cmd_worlds_delete,
+        server_scoped=True,
+        configure=lambda p: p.add_argument("name", metavar="WORLD", help="World folder name to back up and delete."),
+        mutating=True,
+        destructive=True,
+        confirm=True,
+        strong_confirm=True,
+        output_schema=object_schema({"action": {"type": "string"}, "name": {"type": "string"}, "backup": {"type": "object"}}),
     ))
     registry.add(CommandSpec(
         name="plugins.backups",

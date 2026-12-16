@@ -6,7 +6,6 @@
     ArrowDownToLine,
     Check,
     Clock3,
-    ExternalLink,
     History,
     Info,
     LoaderCircle,
@@ -352,9 +351,6 @@
         <button class="btn btn-primary" onclick={openCreateModal} disabled={!data?.permissions.backup || runningPolicy !== null || restoring !== null} title="Create a backup policy">
           <Plus size={12} /> New policy
         </button>
-        <button class="btn" onclick={() => window.location.assign(`/panel/server_backup?id=${serverId}`)}>
-          Legacy backup settings <ExternalLink size={12} />
-        </button>
       </div>
     </header>
 
@@ -393,7 +389,6 @@
           <p>Create a backup policy to define retention, compression and optional before/after console commands. Crafty will store archives under its backup directory.</p>
           <div class="state-actions">
             <button class="btn btn-primary" onclick={openCreateModal}><Plus size={13} /> Create backup policy</button>
-            <button class="btn" onclick={() => window.location.assign(`/panel/server_backup?id=${serverId}`)}>Open Crafty backup settings</button>
           </div>
         </div>
       {:else}
@@ -509,7 +504,7 @@
         <div class="check-row"><input type="checkbox" bind:checked={policyForm.shutdown} disabled={policySaving} /><span><strong>Stop server during backup</strong><small>Crafty stops the server before archiving and restarts it afterwards if it was running.</small></span></div>
         <label class="field"><span>Before backup command (optional)</span><input type="text" class="mono" maxlength="512" bind:value={policyForm.before} placeholder="say Backup starting" disabled={policySaving} spellcheck="false" /><small>Single Crafty console command sent 5 seconds before the backup starts.</small></label>
         <label class="field"><span>After backup command (optional)</span><input type="text" class="mono" maxlength="512" bind:value={policyForm.after} placeholder="say Backup complete" disabled={policySaving} spellcheck="false" /></label>
-        <p class="hint"><Info size={12} /> Backup location and archive type are preserved from the existing policy. Non-default policies can be deleted from the policy actions; the default policy can only be edited.</p>
+        <p class="hint"><Info size={12} /> Backup location and archive type stay as stored on the existing policy. Non-default policies can be deleted from the policy actions; the default policy can only be edited.</p>
         {#if policyError}<div class="form-error" role="alert"><AlertTriangle size={13} /><span>{policyError}</span></div>{/if}
         <div class="modal-actions">
           <button type="button" class="btn" onclick={closePolicyModal} disabled={policySaving}>Cancel</button>

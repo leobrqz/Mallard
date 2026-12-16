@@ -1,0 +1,78 @@
+PASS viewer role exists for feature tests :: 1
+PASS SPA response has CSP and baseline security headers without wildcard CORS :: {'content-security-policy': "default-src 'self'; img-src 'self' data: https://mc-heads.net; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'", 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer'}
+PASS cross-site Origin login is rejected with CSRF_REJECTED 403 :: (403, '{"status":"error","error":"CSRF_REJECTED","error_data":"Cross-site request rejected"}')
+PASS same-origin login succeeds with hardened session cookie :: (200, '{"status":"ok","data":{"token":"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyX2l')
+PASS session cookie is HttpOnly, Secure, SameSite=Lax :: token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyX2lkIjoxLCJpYXQiOjE3OTczOTM1NTEsIm1mYSI6ZmFsc2V9.mRTJgmtfbPdIJQS1OPIZqSfft7YEsOQbD0KiGvnYmHU; expires=Fri, 15
+PASS auth response sets no-store and no wildcard CORS :: no-store
+PASS OPTIONS returns 204 without CORS allow-origin :: 204
+PASS cross-site Referer fallback is rejected 403 :: 403
+PASS temporary user for password change created :: (201, '{"status":"ok","data":{"user_id":"6"}}')
+PASS password modal rejects mismatched confirmation
+PASS own password changed with success toast and modal closed :: ['Password updated']
+PASS old password rejected and new password authenticates :: (401, 200)
+PASS non-superuser sees superuser-required state on Panel configuration
+PASS non-superuser panel settings API returns 403 :: 403
+PASS Panel configuration loads real values in grouped sections :: (4, 'Crafty Controller')
+PASS Panel configuration shows unsaved-change banner
+PASS Panel configuration saves changed privacy setting through validated API
+PASS Panel configuration restores original privacy setting
+PASS superuser creates a user with a role from Access UI
+PASS Edit user modal prefills username and explain password reset
+PASS Edit user password reset works and old password is rejected :: (200, 401)
+PASS delegated manager account created with USER_CONFIG and ROLES_CONFIG :: (201, '{"status":"ok","data":{"user_id":"8"}}')
+PASS delegated manager Access API reports scoped flags and hides admin accounts :: []
+PASS delegated manager sees delegated Access heading and user/role controls :: Users & roles
+Delegated administration
+
+Accounts and per-server roles · actions use Crafty's validated users/roles API; passwords are never displayed or logged
+
+Back to Settings
+Users
+0
+
+Roles grant s
+PASS delegated manager creates a managed role from UI without superuser fields
+PASS delegated manager Add user modal hides superuser toggle
+PASS delegated manager creates a managed user assigned to their role
+PASS delegated manager still cannot see superuser accounts in Access
+PASS whitelist add sends command and lists player from whitelist.json :: [
+  {
+    "uuid": "3923424b-dfb2-3865-b6bc-ec4cd96521d1",
+    "name": "MallardProbe"
+  }
+]
+PASS whitelist enable/disable/reload update status from server.properties :: (True, True)
+PASS whitelist removal asks confirmation naming player
+PASS whitelist remove updates whitelist.json
+PASS IP ban asks confirmation naming address
+PASS IP ban appears in banned-ips.json and UI
+PASS IP pardon asks confirmation naming address
+PASS IP pardon removes entry from banned-ips.json
+PASS parent task created for reaction UI :: (200, '{"status":"ok","data":{"id":1,"scheduled":false}}')
+PASS reaction modal hides timing controls and shows parent/delay fields
+PASS reaction task persists interval_type reaction, parent and delay :: {'id': 2, 'name': 'Reaction probe', 'action': 'command', 'command': 'say reaction-child', 'action_id': None, 'interval': 1, 'interval_type': 'reaction', 'start_time': '00:00', 'cron_string': '', 'one_time': False, 'enabled': True, 'next_run': '', 'delay': 5, 'parent': 1, 'is_reaction': True, 'can_edit': True}
+PASS reaction card shows Reaction pill and parent/delay summary :: Reaction probe
+Custom command
+Reaction
+Enabled
+say reaction-child
+·
+Delay 5s · child of task #1
+Run now
+Edit
+Delete
+PASS reaction task toggles enabled state through API
+PASS reaction task edits name and delay natively
+PASS reaction task deletes from UI and parent cleanup succeeds
+PASS worlds actions are disabled while the server is running
+PASS server stops for world maintenance
+PASS world backup confirmation names world
+PASS world backup creates recoverable zip archive in backend backup store :: ['mallard_ui_world-20261216-010001.zip']
+PASS world rename confirmation offers folder name input
+PASS world rename moves folder on disk and updates UI
+PASS world delete backs up first, removes folder, and UI refreshes :: ['mallard_ui_world2-20261216-010002.zip']
+PASS server restarts after world tests
+PASS no page errors in new feature UI tests :: []
+PASS temporary users and roles cleaned up
+
+TOTAL 53 PASS 53 FAIL 0

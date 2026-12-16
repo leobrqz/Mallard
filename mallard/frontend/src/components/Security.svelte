@@ -4,7 +4,6 @@
     AlertTriangle,
     Check,
     Copy,
-    ExternalLink,
     Fingerprint,
     KeyRound,
     LoaderCircle,
@@ -21,6 +20,12 @@
   import { toast, requestConfirm } from '../lib/ui.svelte';
   import type { ApiKeyRecord, MeData, PasskeyRecord, SecurityData } from '../lib/types';
   import { formatDateTime } from '../lib/format';
+  import {
+    describePasskeyError,
+    passkeysSupported,
+    prepareCreationOptions,
+    serializeAttestationCredential
+  } from '../lib/webauthn';
 
   let { me }: { me: MeData } = $props();
 
@@ -368,22 +373,6 @@
     });
   }
 
-  function b64urlToBuffer(value: string): ArrayBuffer {
-    const base64 = value.replaceAll('-', '+').replaceAll('_', '/');
-    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
-    const binary = atob(padded);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) bytes[i] = binary.codePointAt(i) ?? 0;
-    return bytes.buffer;
-  }
-
-  function bufferToB64url(buffer: ArrayBuffer): string {
-    const bytes = new Uint8Array(buffer);
-    let binary = '';
-    for (let i = 0; i < bytes.byteLength; i++) binary += String.fromCodePoint(bytes[i]);
-    return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
-  }
-
   async function registerPasskey() {
     if (!data || passkeyBusy) return;
     passkeyError = '';
@@ -391,10 +380,10 @@
     passkeyBusy = true;
     try {
       if (!data.passkeys_enabled) {
-        passkeyError = 'Passkeys are disabled in this server configuration. Enable them in the preserved Crafty panel configuration first.';
+        passkeyError = 'Passkeys are disabled in this server configuration. Enable passkey authentication in Settings → Panel configuration first.';
         return;
       }
-      if (!window.PublicKeyCredential || !navigator.credentials) {
+      if (!passkeysSupported()) {
         passkeyError = 'This browser or page context does not support WebAuthn passkeys (HTTPS is required).';
         return;
       }
@@ -402,33 +391,13 @@
         `/users/${data.user.id}/passkeys/`,
         { method: 'POST' }
       );
-      const options = started.options as Record<string, any>;
-      options.challenge = b64urlToBuffer(String(options.challenge));
-      if (options.user?.id) options.user.id = b64urlToBuffer(String(options.user.id));
-      if (Array.isArray(options.excludeCredentials)) {
-        options.excludeCredentials = options.excludeCredentials.map((cred: Record<string, unknown>) => ({
-          ...cred,
-          id: b64urlToBuffer(String(cred.id))
-        }));
-      }
-      const credential = (await navigator.credentials.create({ publicKey: options as PublicKeyCredentialCreationOptions })) as PublicKeyCredential | null;
+      const publicKey = prepareCreationOptions(started.options ?? {});
+      const credential = (await navigator.credentials.create({ publicKey })) as PublicKeyCredential | null;
       if (!credential) {
         passkeyError = 'Passkey registration was canceled.';
         return;
       }
-      const response = credential.response as AuthenticatorAttestationResponse;
-      const credentialJson: Record<string, unknown> = {
-        id: credential.id,
-        rawId: bufferToB64url(credential.rawId),
-        type: credential.type,
-        response: {
-          clientDataJSON: bufferToB64url(response.clientDataJSON),
-          attestationObject: bufferToB64url(response.attestationObject)
-        }
-      };
-      if (typeof response.getTransports === 'function') {
-        (credentialJson.response as Record<string, unknown>).transports = response.getTransports();
-      }
+      const credentialJson = serializeAttestationCredential(credential);
       await apiV2(`/users/${data.user.id}/passkeys/${started.challenge_id}/verify/`, {
         method: 'POST',
         body: JSON.stringify({ name, credential: credentialJson })
@@ -437,14 +406,7 @@
       passkeyName = 'Passkey';
       await load(true);
     } catch (err) {
-      const raw = describeError(err);
-      if (err instanceof DOMException && (err.name === 'SecurityError' || err.name === 'NotSupportedError')) {
-        passkeyError = 'Passkeys require a secure HTTPS page context supported by this browser.';
-      } else if (err instanceof DOMException && err.name === 'NotAllowedError') {
-        passkeyError = 'Passkey registration was canceled or timed out.';
-      } else {
-        passkeyError = raw;
-      }
+      passkeyError = describePasskeyError(err, 'registration');
     } finally {
       passkeyBusy = false;
     }
@@ -608,14 +570,18 @@
           <div class="section-head">
             <div>
               <h2><Fingerprint size={15} /> Passkeys <span class="count-pill">{data.passkeys.length}</span></h2>
-              <p class="sub">WebAuthn credentials on this account. They can be used from the preserved Crafty sign-in page when passkey auth is enabled on the panel.</p>
+              <p class="sub">WebAuthn credentials on this account. Use them on Mallard's sign-in screen when passkey authentication is enabled.</p>
             </div>
             {#if !data.passkeys_enabled}<span class="pill pill-warn">Disabled on server</span>{:else}<span class="pill pill-ok"><Check size={11} /> Enabled</span>{/if}
           </div>
           {#if !data.passkeys_enabled}
             <div class="notice-row">
               <LockKeyhole size={14} />
-              <p>Passkey sign-in/registration is disabled in this Crafty configuration. Existing passkeys remain listed below and can be removed. Enable passkey auth in the <button class="inline-link" onclick={() => window.location.assign('/panel/panel_config')}>preserved panel configuration</button> to register new passkeys; the Mallard login page does not yet offer a passkey button (use <a href="/login">legacy sign-in</a> for passkey login).</p>
+              {#if me.user.superuser}
+                <p>Passkey sign-in and registration are disabled in this server configuration. Existing passkeys remain listed below and can be removed. Enable passkey authentication in <button class="inline-link" onclick={() => navigate('/mallard/settings/panel')}>Panel configuration</button> to register new passkeys.</p>
+              {:else}
+                <p>Passkey sign-in and registration are disabled in this server configuration. Existing passkeys remain listed below and can be removed. Ask a superuser to enable passkey authentication in Settings → Panel configuration.</p>
+              {/if}
             </div>
           {:else}
             <div class="passkey-form">
@@ -650,7 +616,7 @@
               {/each}
             </div>
           {/if}
-          <p class="hint"><ExternalLink size={12} /> Passkey login is performed on the preserved <a href="/login">Crafty sign-in page</a>; Mallard's own login supports password + TOTP/backup codes.</p>
+          <p class="hint"><ShieldCheck size={12} /> Passkey registration uses your browser's secure authenticator; sign-in is available from the Mallard sign-in page.</p>
         </section>
       </div>
 
@@ -830,7 +796,7 @@
   .card-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 11px; padding-top: 10px; border-top: 1px solid var(--border); }
   .hint { display: flex; align-items: flex-start; gap: 5px; margin: 10px 0 0; color: var(--faint); font-size: 10.5px; line-height: 1.45; }
   .hint :global(svg) { flex: none; margin-top: 1px; }
-  .hint a, .notice-row a { color: var(--accent-bright); text-decoration: underline; text-underline-offset: 2px; }
+  .notice-row .inline-link { color: var(--accent-bright); text-decoration: underline; text-underline-offset: 2px; }
   .notice-row { display: flex; align-items: flex-start; gap: 7px; padding: 8px 9px; margin-bottom: 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-elevated); color: var(--muted); font-size: 11.5px; line-height: 1.5; }
   .notice-row :global(svg) { flex: none; margin-top: 1px; }
   .notice-row p { margin: 0; }

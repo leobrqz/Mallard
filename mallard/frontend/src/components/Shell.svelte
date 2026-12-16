@@ -15,6 +15,7 @@
     Menu,
     Moon,
     Package,
+    Plus,
     Search,
     Server,
     Settings as SettingsIcon,
@@ -29,7 +30,7 @@
   import DuckLogo from './DuckLogo.svelte';
   import { themeState, toggleTheme } from '../lib/theme.svelte';
   import { ui } from '../lib/ui.svelte';
-  import { navigate, nav, type Section } from '../lib/router.svelte';
+  import { navigate, nav, type Section, type ShellPage } from '../lib/router.svelte';
   import type { MeData, ServerRow } from '../lib/types';
   import { initials } from '../lib/format';
 
@@ -42,7 +43,7 @@
   }: {
     me: MeData;
     activeServer: ServerRow | null;
-    page: Section | 'home' | 'notfound' | 'settings' | 'access' | 'audit' | 'security' | 'alerts';
+    page: ShellPage;
     onLogout: () => void;
     children: Snippet;
   } = $props();
@@ -71,7 +72,10 @@
     access: 'Users & roles',
     audit: 'Audit log',
     security: 'Security',
-    alerts: 'Retention & alerts'
+    alerts: 'Retention & alerts',
+    servers: 'Servers',
+    'create-server': 'New server',
+    'panel-config': 'Panel configuration'
   };
 
   function selectServer(server: ServerRow, section?: Section) {
@@ -89,16 +93,22 @@
     navigate(`/mallard/servers/${activeServer.id}/${section}`);
   }
 
+  function goServers() {
+    serverMenu = false;
+    ui.mobileNavOpen = false;
+    navigate('/mallard/servers');
+  }
+
+  function goCreateServer() {
+    serverMenu = false;
+    ui.mobileNavOpen = false;
+    navigate('/mallard/servers/new');
+  }
+
   function openPalette() {
     ui.paletteOpen = true;
     serverMenu = false;
     userMenu = false;
-  }
-
-  function legacyLink(path: string) {
-    ui.mobileNavOpen = false;
-    if (!activeServer) return;
-    window.location.href = `${path}?id=${activeServer.id}`;
   }
 
   function onWindowClick(e: MouseEvent) {
@@ -132,6 +142,20 @@
       <button class="icon-btn mobile-close" onclick={() => (ui.mobileNavOpen = false)} aria-label="Close navigation">
         <X size={16} />
       </button>
+    </div>
+
+    <div class="side-section servers-section">
+      <div class="section-label">Servers</div>
+      <button class="nav-item servers-nav-item" class:active={page === 'servers'} onclick={goServers} title="All servers">
+        <Server size={15} />
+        <span>All servers</span>
+      </button>
+      {#if me.can_create_server}
+        <button class="nav-item new-server-nav" class:active={page === 'create-server'} onclick={goCreateServer} title="New server">
+          <Plus size={15} />
+          <span>New server</span>
+        </button>
+      {/if}
     </div>
 
     <div class="side-section server-switch" bind:this={serverMenuEl}>
@@ -175,6 +199,11 @@
                 </span>
               </button>
             {/each}
+            <div class="menu-sep"></div>
+            <button class="menu-row all-servers-row" role="option" aria-selected={false} onclick={goServers}>
+              <Server size={13} />
+              <span>All servers</span>
+            </button>
           </div>
         {/if}
       {:else}
@@ -228,14 +257,6 @@
         <Webhook size={15} />
         <span>Webhooks</span>
       </button>
-
-      {#if activeServer}
-        <div class="section-label second">Crafty tools</div>
-        <a class="nav-item sub" href="/panel/dashboard">
-          <Server size={14} />
-          <span>Crafty panel</span>
-        </a>
-      {/if}
     </nav>
 
     <div class="side-foot">
@@ -243,7 +264,7 @@
         <ShieldCheck size={13} />
         <span>Crafty {me.product.version} · GPLv3</span>
       </div>
-      <button class="nav-item sub" class:active={page === 'settings' || page === 'access' || page === 'audit' || page === 'security' || page === 'alerts'} onclick={() => { navigate('/mallard/settings'); ui.mobileNavOpen = false; }}>
+      <button class="nav-item sub" class:active={page === 'settings' || page === 'access' || page === 'audit' || page === 'security' || page === 'alerts' || page === 'panel-config'} onclick={() => { navigate('/mallard/settings'); ui.mobileNavOpen = false; }}>
         <SettingsIcon size={14} />
         <span>Settings &amp; integrations</span>
       </button>
@@ -261,7 +282,11 @@
           <Menu size={17} />
         </button>
         <div class="breadcrumb">
-          {#if activeServer}
+          {#if page === 'servers' || page === 'create-server' || page === 'panel-config'}
+            <span class="crumb-server">Mallard</span>
+            <span class="crumb-sep">/</span>
+            <span class="crumb-page">{pageLabels[page] ?? 'Mallard'}</span>
+          {:else if activeServer}
             <span class="crumb-server">{activeServer.name}</span>
             <span class="crumb-sep">/</span>
             <span class="crumb-page">{pageLabels[page] ?? 'Mallard'}</span>
@@ -368,6 +393,19 @@
     position: relative;
     padding: 12px 10px 10px;
     border-bottom: 1px solid var(--border);
+  }
+  .servers-section {
+    display: grid;
+    gap: 2px;
+  }
+  .servers-section .section-label {
+    grid-column: 1 / -1;
+  }
+  .servers-section .nav-item {
+    height: 30px;
+  }
+  .all-servers-row {
+    font-size: 12px;
   }
   .section-label {
     padding: 0 6px 6px;

@@ -14,6 +14,22 @@ if (typeof window !== 'undefined') {
 
 export type Section = 'overview' | 'console' | 'players' | 'performance' | 'backups' | 'files' | 'plugins' | 'host' | 'schedules' | 'config' | 'update' | 'webhooks';
 
+export type AppPage =
+  | Section
+  | 'home'
+  | 'login'
+  | 'notfound'
+  | 'settings'
+  | 'access'
+  | 'audit'
+  | 'security'
+  | 'alerts'
+  | 'servers'
+  | 'create-server'
+  | 'panel-config';
+
+export type ShellPage = Exclude<AppPage, 'login'>;
+
 export function navigate(to: string, opts: { replace?: boolean } = {}) {
   const url = new URL(to, window.location.origin);
   if (opts.replace) {
@@ -37,12 +53,15 @@ export function parseRoute(path: string, search: string) {
   const clean = path.replace(/^\/mallard\/?/, '/');
   const query = new URLSearchParams(search);
   if (clean === '/' || clean === '') return { name: 'home' as const, query };
-  if (clean === '/login') return { name: 'login' as const, query };
-  if (clean === '/settings') return { name: 'settings' as const, query };
-  if (clean === '/settings/access') return { name: 'access' as const, query };
-  if (clean === '/settings/audit') return { name: 'audit' as const, query };
-  if (clean === '/settings/security') return { name: 'security' as const, query };
-  if (clean === '/settings/alerts') return { name: 'alerts' as const, query };
+  if (clean === '/login' || clean === '/login/') return { name: 'login' as const, query };
+  if (clean === '/servers' || clean === '/servers/') return { name: 'servers' as const, query };
+  if (clean === '/servers/new' || clean === '/servers/new/') return { name: 'create-server' as const, query };
+  if (clean === '/settings' || clean === '/settings/') return { name: 'settings' as const, query };
+  if (clean === '/settings/panel' || clean === '/settings/panel/') return { name: 'panel-config' as const, query };
+  if (clean === '/settings/access' || clean === '/settings/access/') return { name: 'access' as const, query };
+  if (clean === '/settings/audit' || clean === '/settings/audit/') return { name: 'audit' as const, query };
+  if (clean === '/settings/security' || clean === '/settings/security/') return { name: 'security' as const, query };
+  if (clean === '/settings/alerts' || clean === '/settings/alerts/') return { name: 'alerts' as const, query };
   const m = clean.match(/^\/servers\/([a-z0-9-]+)\/(overview|console|players|performance|backups|files|plugins|host|schedules|config|update|webhooks)\/?$/i);
   if (m) {
     const section = m[2].toLowerCase() as Section;

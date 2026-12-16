@@ -193,7 +193,7 @@ Run `mallard <group> --help` or see `mallard commands --json`. Main groups:
 | `files` | list, read (bounded UTF-8), save (confirm, stdin/file), create, rename, delete (strong confirm), upload, download (`-o -` raw stdout), diff; traversal/binary protections |
 | `backups` | list policies/archives, policy create/update/delete, run (`--wait` observes progress), wait, download, delete-archive, restore (stopped + strong confirm), verify metadata/rollback guidance |
 | `schedules` | list, get, create/update/delete, enable/disable/toggle, run (`--cascade`), children; interval/cron/start-time/one-time and reaction child tasks |
-| `worlds`, `plugins` | worlds list; plugins list/backups, Modrinth search/versions/updates, install/update/remove/rollback with SHA-512, stopped enforcement, jar backup/rollback |
+| `worlds`, `plugins` | worlds list, backup (recoverable zip), rename (folder + matching server.properties level-name), delete (backup first, strong confirmation, stopped enforcement); plugins list/backups, Modrinth search/versions/updates, install/update/remove/rollback with SHA-512, stopped enforcement, jar backup/rollback |
 | `security`, `users`, `roles` | self-service show/API keys list/create/issue/delete, TOTP list/enroll/verify/remove/recovery renew, passkeys list/register/verify/delete; users CRUD/enable/disable/permissions; roles CRUD/servers/users with 8-bit per-server masks |
 | `webhooks` | list/get/create/update/delete/toggle with write-only URL handling and masked output |
 | `settings`, `alerts` | show, panel config get/set, integrations, support-logs; alerts list/active/events/rules/settings get/set/collect/test-discord; retention, rule thresholds/durations/cooldowns/recovery, write-only Discord webhook |
@@ -210,6 +210,9 @@ mallard alerts settings set --rule-threshold slow_ticks=55 --json
 mallard backups policy create --name Nightly --type zip_vault --max-backups 3 --compress --json
 mallard schedules create --name "Restart" --action restart --cron "0 4 * * *" --json
 mallard webhooks create --name Ops --type Discord --url-stdin --trigger start_server --json
+mallard worlds backup world --server Survival --yes --json
+mallard worlds rename world survival_world --server Survival --yes --json
+mallard worlds delete survival_world --server Survival --yes --json
 ```
 
 ## Playbooks for AI agents
@@ -256,16 +259,15 @@ improvements in `app/classes/web/mallard_handlers.py` and
 ## Tests and evidence
 
 - Unit/contract suite (stdlib stub API, 19 tests): `python -m unittest discover -s cli/tests -v`
-- Live end-to-end against the disposable Crafty 4.11.1 + Paper 1.21.4 profile (371 checks,
+- Live end-to-end against the disposable Crafty 4.11.1 + Paper 1.21.4 profile (370 checks,
   installed `mallard.exe` working copy including all command groups, permissions, TOTP,
   API keys, redacted secrets, streaming logs, real backups, Modrinth plugin install/
   rollback, server import/clone/EULA/delete and playbooks):
   `python docs/mallard/evidence/scripts/test_cli_e2e.py ...` — archived output
-  `docs/mallard/evidence/test_cli.out`.
-- Linux verification: the same 19-test contract suite passes under Linux Python 3.11 in
-  a disposable container (`docs/mallard/evidence/test_cli_linux_unit.out`) plus a live
-  Linux-to-host smoke test (profile create, login, status, servers, logs, schema) against
-  the real backend (`docs/mallard/evidence/test_cli_linux_live.out`).
+  `docs/mallard/evidence/test_cli_e2e.out`.
+- Archived Linux verification: the contract suite and a live Linux-to-host smoke test were
+  previously exercised under Linux Python 3.11 (`docs/mallard/evidence/test_cli_linux_unit.out`,
+  `test_cli_linux_live.out`); the current CLI remains standard-library-only and OS-independent.
 
 See [`docs/mallard/TEST-REPORT.md`](../docs/mallard/TEST-REPORT.md) and
 [`MALLARD.md`](../MALLARD.md) "Command-line interface (CLI) — essential".

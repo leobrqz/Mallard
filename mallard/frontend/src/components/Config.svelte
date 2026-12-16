@@ -140,7 +140,7 @@
           {#if form}<span class="pill">{form.type}</span>{/if}
           {#if !canEdit}<span class="pill pill-warn"><LockKeyhole size={12} /> Read only</span>{/if}
         </div>
-        <p class="head-sub">Core server settings stored by Crafty · validated and authorized by the preserved server API</p>
+        <p class="head-sub">Core server settings stored by Crafty · validated and authorized by the server API</p>
       </div>
       <div class="head-actions">
         <button class="icon-btn" onclick={() => load(true)} aria-label="Reload configuration" title="Reload"><RefreshCw size={15} class={loading ? 'spin' : ''} /></button>
@@ -238,7 +238,7 @@
           </div>
         {/if}
       </form>
-      <p class="footer-note">Executable update source, watcher scheduling and update application live in the <button class="inline-link" onclick={() => navigate(`/mallard/servers/${serverId}/update`)}>Update center</button>; the preserved Crafty page remains linked there. Actions performed here are recorded in Crafty's audit log.</p>
+      <p class="footer-note">Executable update source, watcher scheduling and update application live in the <button class="inline-link" onclick={() => navigate(`/mallard/servers/${serverId}/update`)}>Update center</button>. Actions performed here are recorded in Crafty's audit log.</p>
     {/if}
   </div>
 </div>

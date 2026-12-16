@@ -89,6 +89,7 @@ class ApiAuthLoginHandler(BaseApiHandler):
         return recent_timestamps
 
     def post(self):
+        self.set_no_store_headers()
         try:
             data = json.loads(self.request.body)  # Get request payload
         except json.decoder.JSONDecodeError as e:
@@ -292,7 +293,7 @@ class ApiAuthLoginHandler(BaseApiHandler):
                         "data": {
                             "token": token,
                             "user_id": str(user_data.user_id),
-                            "page": "/panel/dashboard",
+                            "page": "/mallard/",
                             "warning": self.helper.translation.translate(
                                 "login",
                                 "burnedBackupCode",
@@ -311,7 +312,7 @@ class ApiAuthLoginHandler(BaseApiHandler):
                     "data": {
                         "token": token,
                         "user_id": str(user_data.user_id),
-                        "page": "/panel/dashboard",
+                        "page": "/mallard/",
                     },
                 },
             )
@@ -347,10 +348,6 @@ class ApiAuthLoginHandler(BaseApiHandler):
             expire_days = "5"
 
         if user_id is not None:
-            self.set_cookie(
-                "token",
-                token,
-                expires_days=int(expire_days),
-            )
+            self.set_token_cookie(token, int(expire_days))
         else:
             self.clear_cookie("token")

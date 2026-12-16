@@ -13,12 +13,15 @@ This repository is a modified derivative of **Crafty Controller 4**:
 - Import date: 2026-12-15
 - License: GNU General Public License v3.0 (`LICENSE` preserved from upstream)
 
-Modifications made on 2026-12-15 by Mallard:
+Modifications made on 2026-12-15 and 2026-12-16 by Mallard:
 
-- Added the independent Mallard Svelte 5 / TypeScript / Vite / Tailwind interface under `mallard/frontend` and compiled assets under `app/frontend/static/mallard`.
-- Added the Mallard Python backend slice in `app/classes/mallard/` and `app/classes/web/mallard_handlers.py`, and registered its page, API and WebSocket routes in `app/classes/web/tornado_handler.py`.
-- Added documentation, provenance, inventory, test evidence and `.gitignore` entries for Mallard build/dependency output.
+- Added the independent Mallard Svelte 5 / TypeScript / Vite interface under `mallard/frontend` and compiled assets under `app/frontend/static/mallard` (generated output ignored by Git and included in the portable release bundle).
+- Added native Mallard functionality in `app/classes/mallard/` and `app/classes/web/mallard_handlers.py`: servers overview and creation, overview/console/players/performance/host/backups/files/worlds/plugins/schedules/config/update/webhooks/settings/panel configuration/security/access/audit/alerts pages, shared background live-statistics cache, bounded SQLite metric retention and alert engine (including TPS/MSPT/GC/entities/chunks and host disk/network history), correlation data, loopback bridge client and optional original Paper plugin in `mallard/bridge-plugin/`.
+- Removed the original Crafty panel web interface: deleted `app/frontend/templates/`, `app/frontend/static/assets/`, legacy panel/server/public/status handlers, legacy `/panel/*`, `/server/*` and `/status` web routes, and the unused legacy credits page/config. Root `/` redirects to `/mallard/` and unmatched legacy paths return JSON 404. Backend `/api/v2/*`, `/api/v3/*`, OpenMetrics and `/ws*` endpoints remain.
+- Hardened authentication and web security: HttpOnly/Secure/SameSite=Lax session cookies, same-origin CSRF checks for unsafe API methods, removal of wildcard CORS, CSP and baseline security headers, passkey login rate limiting, same-second token issuance fix, user deletion cleanup of passkeys/API keys/TOTP/permissions and cascade deletion of reaction schedule children.
+- Added the official dependency-free `mallard` CLI in `cli/`, the original Windows Rust tray in `tray/`, release packaging/verification scripts in `scripts/`, and extensive tests, benchmarks, screenshots and documentation in `docs/mallard/`.
+- Updated upstream branding references and paths to Mallard's original mark and `/mallard/*` routes; retained Crafty copyright, warranty and license notices and the upstream README at `docs/mallard/UPSTREAM_README.md`.
 
-Crafty Controller's original license, copyright, warranty and attribution notices are preserved. The upstream README is preserved in `docs/mallard/UPSTREAM_README.md`. Mallard's new interface does not use upstream Crafty branding; legacy Crafty files and assets remain for the preserved original administration pages.
+Crafty Controller's original license, copyright, warranty and attribution notices are preserved. Mallard's interface uses its own branding and assets. See `docs/mallard/PROVENANCE.md` for the full provenance and modification record.
 
 This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 3. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See `LICENSE` for the full text.

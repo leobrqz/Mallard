@@ -1,10 +1,27 @@
 # Changelog
+## --- [Mallard — unreleased] - 2026/12/16
+### Removal of legacy Crafty panel
+- Removed the original Crafty web UI completely: deleted `app/frontend/templates/`, `app/frontend/static/assets/`, legacy panel/server/public/status handlers and `/panel/*`, `/server/*`, `/status` routes (plus unused legacy credits page/config). Root `/` redirects to `/mallard/`; unmatched legacy paths return JSON 404. Crafty backend APIs, OpenMetrics endpoints, license/NOTICE/provenance and README credit remain.
+### Native product features
+- Added dedicated Servers overview page and native Create Server wizard (Minecraft Java download/import, Bedrock, Hytale, SteamCMD, custom raw/import) with chunked browser archive upload, reusable creation options API and native server cards.
+- Added native Panel configuration page, self-service password change, passkey sign-in with username or discoverable credentials, editable delegated Access users/roles with password reset, whitelist + IP-ban controls, native reaction schedule tasks (create/edit/toggle/delete with cascade cleanup) and world backup/rename/backup-before-delete actions.
+- Extended bounded monitoring/retention with host disk/network rates, Paper telemetry (TPS 1m/5m/15m, MSPT, JVM heap, GC, entities, chunks), `low_tps` and `slow_ticks` live rules, correlation API/panel with nearby console lines, clickable retained chart markers and custom URL-persisted ranges.
+- Added non-Java executable update apply support for Custom/Bedrock/Hytale/SteamCMD pipelines and fixed custom-process creation defaults (`server.jar` executable).
+### Security
+- Session cookies now `HttpOnly`, `Secure`, `SameSite=Lax`; removed wildcard CORS; added same-origin CSRF rejection (`403 CSRF_REJECTED`) for unsafe API mutations using Origin/Referer with trusted-proxy support; added CSP and security headers; added passkey login rate limits (429 + `Retry-After`); fixed WebAuthn transport descriptor handling, same-second token issuance boundary and cleanup of passkeys/API keys/TOTP/permissions when users are deleted.
+### Performance
+- Added shared demand-aware background live-statistics/host-snapshot cache started at web boot, removing blocking 0.5 s process sampling and game ping from `/me`, Overview and Host request paths; Host swap WMI call also moved off-request.
+- Reworked bridge HTTP client to persistent session with fast loopback connect timeout, response cap and health/telemetry caches (eliminated ~350 ms per-call client setup).
+- Replaced per-row foreign-key history conversion in adaptive server stats with scalar tuple queries; lazy-loaded every Svelte route chunk (main JS 302 KB → 120.5 KB, CSS 119 KB → 39.1 KB; login → Overview 788 ms → 498 ms; `/me` max 533.77 ms → 11.33 ms).
+### Tooling, tests and release
+- Added `worlds backup/rename/delete` CLI commands, CLI docs; added release packaging/verification scripts (`scripts/package_release.py`, `scripts/verify_release.py`) producing complete source + portable bundle archives with SHA-256 manifests and clean-system verification.
+- Added/ran extensive E2E coverage for monitoring/correlation, native features, virtual-authenticator passkeys, live role invalidation, Servers/Create Server, custom update apply, bridge stub/live flows, interactive Win32 tray menus/dialogs, final benchmarks and refreshed README/docs screenshots. Backend unit suite **253 passed**; CLI contract **19/19**; CLI live E2E **370/370**.
 ## --- [Mallard — unreleased] - 2026/12/15
 ### New features
 - Add the complete official `mallard` CLI (`cli/`, dependency-free Python package installing a single `mallard` executable on Windows and Linux) for operators and AI agents over the same authenticated backend API and scoped permissions: JSON/JSONL contracts, versioned schemas and `commands` discovery, deterministic exit codes, profiles/env/credential-helper auth, non-TTY-safe confirmations, `--yes`/`--dry-run`, secret redaction, OpenMetrics, full server lifecycle/create/import/configure/update/EULA/clone/delete coverage, diagnostics/history/telemetry/spark/Plan/audit/reports/support logs, console streaming/suggest/validate/execute/history, players/moderation/whitelist/IP bans/profiles/Plan/ping, files, backups, schedules, worlds/plugins, security/users/roles, webhooks, settings/alerts and built-in operator/AI-agent playbooks.
 ### Backend and tooling
 - Add additive CLI support endpoint `GET /api/v3/mallard/settings/panel/`, backup policy `in_progress` thread status for accurate `backups run --wait`/`backups wait`, and an `agree_eula` persisted-path fallback for newly created servers.
-- Add CLI contract tests (19/19 Windows+Linux), live Windows E2E (371/371), live Linux-client E2E (370/370), Linux live smoke, documentation (`cli/README.md`) and archived evidence.
+- Add CLI contract tests (19/19 Windows+Linux), live Windows E2E (370/370), live Linux-client E2E (370/370), Linux live smoke, documentation (`cli/README.md`) and archived evidence.
 ## --- [4.11.1] - 2026/11/18
 ### New features
 - Add a per-server ping mode selector (Auto, Java, RakNet, NetherNet, Nitrado) to the server config tab ([Merge Request](https://gitlab.com/crafty-controller/crafty-4/-/merge_requests/1103))

@@ -176,6 +176,37 @@ class HelperServerStats:
         self.database.close()
         return server_stats
 
+    @staticmethod
+    def _history_tuple_rows(query):
+        # Fetch only the small scalar columns the Mallard timeline uses.
+        # Per-row model_to_dict() traversed the server_id foreign key and cost
+        # ~0.6 ms per sample, making 24h overviews take hundreds of ms.
+        try:
+            return list(query.tuples())
+        except Exception:
+            return [
+                (
+                    stat.created,
+                    stat.online,
+                    stat.cpu,
+                    stat.mem,
+                    stat.mem_percent,
+                    stat.running,
+                )
+                for stat in query
+            ]
+
+    @staticmethod
+    def _history_tuple_to_dict(row) -> dict:
+        return {
+            "created": row[0],
+            "online": row[1],
+            "cpu": row[2],
+            "mem": row[3],
+            "mem_percent": row[4],
+            "running": row[5],
+        }
+
     def get_history_stats_adaptive(
         self, server_id, num_hours, sampling_tiers=None, sampling_fallback_divisor=12
     ):
@@ -183,32 +214,36 @@ class HelperServerStats:
         Get server stats with adaptive sampling based on time range.
 
         Sampling uses configurable tiers from config.json when provided,
-        otherwise falls back to built-in defaults (1/2/6/hours÷12).
+        otherwise falls back to built-in defaults (1/2/6/hours/12).
         """
         self.database.connect(reuse_if_open=True)
-        max_age = datetime.datetime.now() - timedelta(hours=num_hours)
-
-        # Determine sample rate
-        sample_rate = self._calculate_sample_rate(
-            num_hours, sampling_tiers, sampling_fallback_divisor
-        )
-
-        query_stats = (
-            ServerStats.select()
-            .where(ServerStats.created > max_age)
-            .where(ServerStats.server_id == server_id)
-            .order_by(ServerStats.created.asc())
-            .execute(self.database)
-        )
-
-        # Apply sampling
-        server_stats = []
-        for idx, stat in enumerate(query_stats):
-            if idx % sample_rate == 0:
-                server_stats.append(DatabaseShortcuts.get_data_obj(stat))
-
-        self.database.close()
-        return server_stats
+        try:
+            max_age = datetime.datetime.now() - timedelta(hours=num_hours)
+            sample_rate = self._calculate_sample_rate(
+                num_hours, sampling_tiers, sampling_fallback_divisor
+            )
+            query_stats = (
+                ServerStats.select(
+                    ServerStats.created,
+                    ServerStats.online,
+                    ServerStats.cpu,
+                    ServerStats.mem,
+                    ServerStats.mem_percent,
+                    ServerStats.running,
+                )
+                .where(ServerStats.created > max_age)
+                .where(ServerStats.server_id == server_id)
+                .order_by(ServerStats.created.asc())
+                .bind(self.database)
+            )
+            rows = self._history_tuple_rows(query_stats)
+            return [
+                self._history_tuple_to_dict(row)
+                for idx, row in enumerate(rows)
+                if idx % sample_rate == 0
+            ]
+        finally:
+            self.database.close()
 
     def get_history_stats_by_date_range(
         self,
@@ -219,44 +254,38 @@ class HelperServerStats:
         sampling_fallback_divisor=12,
     ):
         """
-        Get server stats for a custom date range with adaptive sampling
-
-        Args:
-            server_id: Server ID to query
-            start_time: datetime object for range start
-            end_time: datetime object for range end
-
-        Returns:
-            List of stat dictionaries with adaptive sampling applied
+        Get server stats for a custom date range with adaptive sampling.
         """
         self.database.connect(reuse_if_open=True)
-
-        # Calculate hours for adaptive sampling
-        time_delta = end_time - start_time
-        num_hours = time_delta.total_seconds() / 3600
-
-        # Determine sample rate based on time span
-        sample_rate = self._calculate_sample_rate(
-            num_hours, sampling_tiers, sampling_fallback_divisor
-        )
-
-        query_stats = (
-            ServerStats.select()
-            .where(ServerStats.created >= start_time)
-            .where(ServerStats.created <= end_time)
-            .where(ServerStats.server_id == server_id)
-            .order_by(ServerStats.created.asc())
-            .execute(self.database)
-        )
-
-        # Apply sampling
-        server_stats = []
-        for idx, stat in enumerate(query_stats):
-            if idx % sample_rate == 0:
-                server_stats.append(DatabaseShortcuts.get_data_obj(stat))
-
-        self.database.close()
-        return server_stats
+        try:
+            time_delta = end_time - start_time
+            num_hours = time_delta.total_seconds() / 3600
+            sample_rate = self._calculate_sample_rate(
+                num_hours, sampling_tiers, sampling_fallback_divisor
+            )
+            query_stats = (
+                ServerStats.select(
+                    ServerStats.created,
+                    ServerStats.online,
+                    ServerStats.cpu,
+                    ServerStats.mem,
+                    ServerStats.mem_percent,
+                    ServerStats.running,
+                )
+                .where(ServerStats.created >= start_time)
+                .where(ServerStats.created <= end_time)
+                .where(ServerStats.server_id == server_id)
+                .order_by(ServerStats.created.asc())
+                .bind(self.database)
+            )
+            rows = self._history_tuple_rows(query_stats)
+            return [
+                self._history_tuple_to_dict(row)
+                for idx, row in enumerate(rows)
+                if idx % sample_rate == 0
+            ]
+        finally:
+            self.database.close()
 
     def _calculate_sample_rate(
         self, num_hours, sampling_tiers=None, sampling_fallback_divisor=12

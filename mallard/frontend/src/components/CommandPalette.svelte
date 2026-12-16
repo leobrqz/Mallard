@@ -8,7 +8,6 @@
     ScrollText,
     Command,
     Cpu,
-    FileText,
     FolderOpen,
     Gauge,
     Info,
@@ -16,6 +15,7 @@
     Moon,
     Package,
     Play,
+    Plus,
     RefreshCw,
     RotateCcw,
     Search,
@@ -109,11 +109,6 @@
   function go(path: string) {
     close();
     navigate(path);
-  }
-
-  function legacy(path: string) {
-    close();
-    if (activeServer) window.location.href = `${path}?id=${activeServer.id}`;
   }
 
   async function runBackupNow() {
@@ -223,13 +218,13 @@
         items.push({
           id: 'lag',
           title: `Open last ${raw} in the performance timeline`,
-          subtitle: `Overview · aligned CPU, memory and players · ${raw}`,
+          subtitle: `Performance · aligned CPU, memory and players · ${raw}`,
           group: 'Navigate',
           icon: Activity,
           target: activeServer.name,
           shortcut: '↵',
           score: -10,
-          action: () => go(`/mallard/servers/${activeServer.id}/overview?range=${raw}`)
+          action: () => go(`/mallard/servers/${activeServer.id}/performance?range=${raw}`)
         });
       } else {
         items.push({
@@ -340,23 +335,26 @@
       }
     }
 
-    if (q.includes('file')) {
-      if (activeServer) {
-        items.push({
-          id: 'files-legacy',
-          title: 'Open server files',
-          subtitle: `File manager from Crafty Controller · ${activeServer.name}`,
-          group: 'Actions',
-          icon: FileText,
-          target: activeServer.name,
-          badge: 'Crafty panel',
-          score: -3,
-          action: () => legacy('/panel/server_files')
-        });
-      }
+    // Standard base items
+    items.push({
+      id: 'servers',
+      title: 'Go to Servers',
+      subtitle: 'All servers with live status, players, telemetry, alerts and backups',
+      group: 'Navigate',
+      icon: Server,
+      action: () => go('/mallard/servers')
+    });
+    if (me.can_create_server) {
+      items.push({
+        id: 'create-server',
+        title: 'Create a new server',
+        subtitle: 'Set up Minecraft Java, Bedrock, Hytale, SteamCMD or a custom process',
+        group: 'Navigate',
+        icon: Plus,
+        action: () => go('/mallard/servers/new')
+      });
     }
 
-    // Standard base items
     if (activeServer) {
       items.push({
         id: 'page-overview',
@@ -581,6 +579,14 @@
           close();
           navigate('/mallard/settings/alerts');
         }
+      });
+      items.push({
+        id: 'panel-config',
+        title: 'Go to Panel configuration',
+        subtitle: 'Panel settings, passkeys, privacy and monitoring defaults',
+        group: 'Preferences',
+        icon: SettingsIcon,
+        action: () => go('/mallard/settings/panel')
       });
     }
     items.push({

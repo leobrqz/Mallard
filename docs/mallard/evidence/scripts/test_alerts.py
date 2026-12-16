@@ -97,7 +97,7 @@ check('custom history range returns buckets', ch['samples']>=1 and len(ch['point
 
 with sync_playwright() as p:
     b=p.chromium.launch(executable_path=r'C:\Program Files\Google\Chrome\Application\chrome.exe', headless=True, args=['--disable-gpu'])
-    c=b.new_context(viewport={'width':1440,'height':900}, ignore_https_errors=True); page=c.new_page(); errs=[]
+    c=b.new_context(bypass_csp=True, viewport={'width':1440,'height':900}, ignore_https_errors=True); page=c.new_page(); errs=[]
     page.on('pageerror', lambda e: errs.append(str(e)))
     page.goto(base+'/mallard/', wait_until='networkidle'); page.fill('input[name=username]','admin'); page.fill('input[name=password]',creds['password']); page.click('button[type=submit]'); page.wait_for_url('**/overview**'); page.wait_for_selector('text=Performance timeline'); time.sleep(.8)
     page.click('button[aria-label="Toggle color theme"]'); time.sleep(.3)
@@ -105,11 +105,11 @@ with sync_playwright() as p:
     check('Overview shows backend active alert with message', 'Alert · Low host disk space' in ov and 'Host disk free space' in ov, ov[:220])
     page.screenshot(path='shots/150-overview-alert-dark.png')
     page.goto(base+'/mallard/settings', wait_until='networkidle'); page.wait_for_selector('text=Retention & alerts', timeout=8000); time.sleep(.3)
-    page.click('button.legacy-row:has-text("Retention & alerts")'); page.wait_for_url('**/settings/alerts**'); page.wait_for_selector('h1:has-text("Retention & alerts")', timeout=8000); time.sleep(.8)
+    page.click('button.admin-row:has-text("Retention & alerts")'); page.wait_for_url('**/settings/alerts**'); page.wait_for_selector('h1:has-text("Retention & alerts")', timeout=8000); time.sleep(.8)
     txt=page.locator('.page').inner_text(); html=page.content()
     check('Alerts page shows active low_disk alert, stats and event timeline', 'Low host disk space' in txt and 'Host disk free space' in txt and 'Active alerts' in txt and 'Test Phone' not in txt and 'firing' in txt and 'sent' in txt and 'Collector' in txt, txt[:220])
     check('Alerts page masks Discord webhook and never embeds secret URL', f'http://127.0.0.1:{hook_port}/…' in txt and hook_url not in txt and hook_url not in html and page.locator('input[type=password]').input_value()=='')
-    check('Rules list includes all five rules with slow_ticks honest unavailable note', page.locator('.rule-card').count()==5 and 'Waits for TPS/MSPT telemetry' in txt and 'Game unavailable' in txt and 'High process CPU' in txt and 'Low host disk space' in txt)
+    check('Rules list includes all six rules with low_tps and slow_ticks honest unavailable notes', page.locator('.rule-card').count()==6 and 'Waits for TPS/MSPT telemetry' in txt and 'Waits for Paper TPS telemetry' in txt and 'Game unavailable' in txt and 'High process CPU' in txt and 'Low host disk space' in txt and 'Low TPS' in txt)
     page.screenshot(path='shots/151-alerts-active-dark.png')
     # collect now UI
     before_samples=s.get(base+'/api/v3/mallard/alerts/settings').json()['data']['stats']['host_samples']
@@ -168,7 +168,7 @@ with sync_playwright() as p:
     page.screenshot(path='shots/154-mobile-alerts-dark.png')
     page.set_viewport_size({'width':1440,'height':900})
     # viewer denied
-    vc=b.new_context(viewport={'width':1440,'height':900}, ignore_https_errors=True); vp=vc.new_page(); vp.goto(base+'/mallard/login', wait_until='networkidle'); vp.fill('input[name=username]','viewer'); vp.fill('input[name=password]','ViewerPass!123'); vp.click('button[type=submit]'); vp.wait_for_url('**/overview**'); vp.goto(base+'/mallard/settings/alerts', wait_until='networkidle'); vp.wait_for_selector('text=Superuser access required', timeout=8000)
+    vc=b.new_context(bypass_csp=True, viewport={'width':1440,'height':900}, ignore_https_errors=True); vp=vc.new_page(); vp.goto(base+'/mallard/login', wait_until='networkidle'); vp.fill('input[name=username]','viewer'); vp.fill('input[name=password]','ViewerPass!123'); vp.click('button[type=submit]'); vp.wait_for_url('**/overview**'); vp.goto(base+'/mallard/settings/alerts', wait_until='networkidle'); vp.wait_for_selector('text=Superuser access required', timeout=8000)
     check('Non-superuser sees denied state on Retention & alerts page', vp.locator('h2:has-text("Superuser access required")').count()==1)
     check('no page errors in alerts test', len(errs)==0, errs[:3])
     vc.close(); c.close(); b.close()

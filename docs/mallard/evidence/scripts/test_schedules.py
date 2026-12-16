@@ -42,7 +42,7 @@ r=requests.get(base+f'/api/v3/mallard/servers/{SID}/schedules', verify=False); c
 
 with sync_playwright() as p:
     browser=p.chromium.launch(executable_path=r'C:\Program Files\Google\Chrome\Application\chrome.exe', headless=True, args=['--disable-gpu'])
-    ctx=browser.new_context(viewport={'width':1440,'height':900}, ignore_https_errors=True); page=ctx.new_page(); errs=[]
+    ctx=browser.new_context(bypass_csp=True, viewport={'width':1440,'height':900}, ignore_https_errors=True); page=ctx.new_page(); errs=[]
     page.on('pageerror', lambda e: errs.append(str(e)))
     page.goto(base+'/mallard/', wait_until='networkidle'); page.fill('input[name=username]','admin'); page.fill('input[name=password]',creds['password']); page.click('button[type=submit]'); page.wait_for_url('**/overview**'); page.wait_for_selector('text=Performance timeline'); time.sleep(1)
     page.click('button[aria-label="Toggle color theme"]'); time.sleep(.3)
@@ -58,7 +58,7 @@ with sync_playwright() as p:
     page.screenshot(path='shots/81-schedule-form-dark.png')
     page.click('.modal button:has-text("Create task")')
     page.wait_for_selector('.task:has-text("Mallard console notice")', timeout=8000); time.sleep(.5)
-    body=page.locator('.task').first.inner_text()
+    body=page.locator('.task:has-text("Mallard console notice")').first.inner_text()
     check('Create cron command task via UI', 'Mallard console notice' in body and 'Cron */5 * * * *' in body and 'Custom command' in body, body[:180])
     page.screenshot(path='shots/82-schedules-list-dark.png')
     sd=s.get(base+f'/api/v3/mallard/servers/{SID}/schedules').json()['data']['schedules']; task=[t for t in sd if t['name']=='Mallard console notice'][0]

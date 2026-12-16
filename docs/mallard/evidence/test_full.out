@@ -4,12 +4,12 @@ PASS overview shows real Paper version
 PASS overview shows real player Alex
 PASS overview shows unreported TPS honestly
 PASS overview shows real backup status from Crafty :: Latest backup
-2026-12-15_12-00-45.zip
-Default Backup ∑ 236.7MB ∑ 15 Dec, 12:00:51
+2026-12-15_16-40-09.zip
+Default Backup ¬∑ 274.4MB ¬∑ 15 Dec, 16:40:15
 PASS console shows live badge
 PASS console shows Paper 1.21.4 index
 PASS console shows bridge boundary honest
-PASS console shows real logs from server :: ['[12:02:01 INFO]: [MoonriseCommon] Paper is using 1 worker threads, 1 I/O threads']
+PASS console shows real logs from server :: ['[00:35:00 WARN]: The server will make no attempt to authenticate usernames. Beware.']
 PASS live log rows contain no empty artifacts
 PASS ga filters gamemode/gamerule/defaultgamemode :: ['gamemode', 'gamerule', 'defaultgamemode']
 PASS arrow keys move suggestion active row :: ('gamemode', 'gamerule', 'gamemode')
@@ -25,19 +25,19 @@ PASS Enter accepts suggestion without sending :: 'gamemode '
 PASS say text has popup closed
 PASS Enter with no suggestions does not send or clear :: 'say mallard accidental enter check'
 PASS no accidental say output in logs
-PASS unknown command gets nonblocking hint :: ìmypluginî is not in the local Paper/vanilla index. It will still be sent as typed.
+PASS unknown command gets nonblocking hint :: ‚Äúmyplugin‚Äù is not in the local Paper/vanilla index. It will still be sent as typed.
 PASS Ctrl+Enter executes command via backend and live log arrives :: ''
 PASS Send button executes commands via backend
 PASS Up/Down navigate bounded history :: ('seed', 'list', 'seed', '')
 PASS sensitive command stays out of history :: 'seed'
 PASS severity filter Warn shows only warn rows :: {'warn'}
-PASS search filter narrows lines :: ['[12:02:15 INFO]: Steve joined the game', '[12:02:15 INFO]: Alex joined the game']
+PASS search filter narrows lines :: ['[00:37:53 INFO]: Alex joined the game', '[00:37:53 INFO]: Steve joined the game']
 PASS Pause toggles to Resume
 PASS paused console counts new lines :: 1 new line
 PASS jump to latest resumes auto-scroll
 PASS Copy copies visible log lines :: Starting org.bukkit.craftbukkit.Main
 *** Warning, you've no
-PASS websocket close shows reconnecting banner :: Live stream disconnected. Reconnecting in 1s ó command submission is paused until the stream returns.
+PASS websocket close shows reconnecting banner :: Live stream disconnected. Reconnecting in 1s ‚Äî command submission is paused until the stream returns.
 Reconnect now
 PASS send disabled while disconnected
 PASS websocket reconnects after drop :: (1, 2)
@@ -46,12 +46,12 @@ PASS theme toggles to dark
 PASS dark theme persists after reload
 PASS Ctrl+K opens command palette
 PASS palette lag 15m offers timeline action :: Open last 15m in the performance timeline
-Overview ∑ aligned CPU, memory and players ∑ 15m
+Performance ¬∑ aligned CPU, memory and players ¬∑ 15m
 Survival
-PASS palette lag 15m navigates to 15m range
+PASS palette lag 15m navigates to Performance 15m range
 PASS palette console survival opens console
 PASS palette player Alex finds live player :: Open Alex
-Online player ∑ sampled from the live server ping
+Online player ¬∑ sampled from the live server ping
 Survival
 PASS palette player opens player detail in overview
 PASS palette restart targets active server :: Restart Survival
@@ -59,7 +59,7 @@ Shows target and affected players before confirmation
 Survival
 PASS restart confirmation shows target and affected players :: Restart Survival?
 
-Target ∑ Survival
+Target ¬∑ Survival
 
 The server will stop and start again. Connected players will be disconnected while it restarts.
 
@@ -74,7 +74,7 @@ Mallard
 PASS Escape closes palette
 PASS About credits Crafty and GPLv3 :: Mallard
 
-Local build ∑ 4.11.1 ∑ GPLv3
+Local build ¬∑ 4.11.1 ¬∑ GPLv3
 
 Source & attribution
 
@@ -100,8 +100,11 @@ PASS outsider me returns zero servers :: {"status":"ok","data":{"user":{"id":"5"
 PASS unauthenticated overview rejected 403 :: 403
 PASS unauthenticated execute rejected 403 :: 403
 PASS Mallard SPA served by same backend origin :: (200, 'text/html; charset=utf-8')
-PASS legacy Crafty panel route still present/redirects :: 302
-PASS legacy Crafty login page still accessible :: 200
+PASS root redirects to /mallard/ :: (302, '/mallard/')
+PASS legacy Crafty route removed: /panel/dashboard :: 404
+PASS legacy Crafty route removed: /login :: 404
+PASS legacy Crafty route removed: /server/step1 :: 404
+PASS legacy Crafty route removed: /status :: 404
 PASS empty command rejected 400 :: (400, '{"status":"error","error":"EMPTY_COMMAND","error_data":"Enter a comman')
 PASS multiline command rejected 400 :: (400, '{"status":"error","error":"INVALID_COMMAND","error_data":"Commands mus')
 PASS overlong command rejected 400 :: (400, '{"status":"error","error":"COMMAND_TOO_LONG","error_data":"Commands ar')
@@ -110,4 +113,4 @@ PASS action endpoint whitelist rejects unknown action :: 404
 PASS action endpoint rejects clone_server :: 404
 PASS leading slash normalized and accepted :: (200, '{"status":"ok","data":{"accepted":true}}')
 
-TOTAL 84 PASS 84 FAIL 0
+TOTAL 87 PASS 87 FAIL 0

@@ -10,19 +10,117 @@
     Gauge,
     Info,
     LoaderCircle,
+    LockKeyhole,
     MemoryStick,
     Play,
     RefreshCw,
     TerminalSquare,
     Users,
+    X,
     Zap
   } from '@lucide/svelte';
   import { api } from '../lib/api';
   import { navigate, updateQuery } from '../lib/router.svelte';
   import { themeState } from '../lib/theme.svelte';
   import { toast, requestConfirm } from '../lib/ui.svelte';
-  import type { HistoryData, OverviewData, ServerRow, SparkData, TelemetryData, TelemetryInfo } from '../lib/types';
-  import { bytes, formatTime, parseLogLevel, relativeTime } from '../lib/format';
+  import type { HistoryPoint, OverviewData, ServerRow, SparkData, TelemetryData, TelemetryInfo } from '../lib/types';
+  import { bytes, formatDateTime, formatTime, parseLogLevel, relativeTime } from '../lib/format';
+
+  type ChartMode = 'process' | 'paper' | 'world' | 'jvm';
+
+  type PerfHistoryPoint = HistoryPoint & {
+    ts?: number | null;
+    max?: number | null;
+    samples?: number | null;
+    tps?: number | null;
+    tps_5m?: number | null;
+    tps_15m?: number | null;
+    mspt?: number | null;
+    entities?: number | null;
+    chunks?: number | null;
+    jvm_used_mb?: number | null;
+    jvm_max_mb?: number | null;
+    gc_runs?: number | null;
+    gc_time_ms?: number | null;
+  };
+
+  type PerfAlertEvent = {
+    id?: number | string;
+    time?: string | null;
+    ts?: number | null;
+    server_id?: string | null;
+    rule_id?: string;
+    kind?: string;
+    severity?: string;
+    message?: string;
+    value?: number | null;
+  };
+
+  type PerfHistoryData = {
+    range: string;
+    from?: string | null;
+    to?: string | null;
+    bucket_seconds: number;
+    samples: number;
+    points: PerfHistoryPoint[];
+    events?: PerfAlertEvent[];
+    oldest_sample?: string | null;
+    newest_sample?: string | null;
+    retention_days?: number;
+    sample_interval_seconds?: number;
+    last_collected?: string | null;
+    stale?: boolean;
+    series_sources?: Record<string, string | null>;
+    from_ts?: number | null;
+    to_ts?: number | null;
+    source?: string;
+  };
+
+  type PerfStats = OverviewData['stats'] & {
+    live_pending?: boolean;
+    source?: 'live' | 'database' | null;
+  };
+
+  type PerfOverviewData = Omit<OverviewData, 'stats'> & { stats: PerfStats };
+
+  type CorrelationSample = Omit<PerfHistoryPoint, 'online'> & {
+    online?: number | null;
+    age_seconds?: number | null;
+  };
+
+  type CorrelationActiveAlert = {
+    key?: string;
+    rule_id?: string;
+    label?: string;
+    severity?: string;
+    since?: string | null;
+    value?: number | null;
+    message?: string;
+  };
+
+  type CorrelationConsoleLine = {
+    time?: string | null;
+    ts?: number | null;
+    level?: string;
+    text: string;
+  };
+
+  type CorrelationData = {
+    ts: number;
+    window_seconds: number;
+    from?: string | null;
+    to?: string | null;
+    from_ts?: number | null;
+    to_ts?: number | null;
+    sample: CorrelationSample | null;
+    before?: CorrelationSample | null;
+    after?: CorrelationSample | null;
+    alerts?: { active?: CorrelationActiveAlert[]; events?: PerfAlertEvent[] };
+    events?: PerfAlertEvent[];
+    console_lines?: CorrelationConsoleLine[];
+    logs_allowed?: boolean;
+    source?: string;
+  };
 
   let {
     server,
@@ -36,11 +134,50 @@
     onRefresh: () => Promise<void> | void;
   } = $props();
 
+  const histRanges = ['15m', '1h', '6h', '24h', '7d', '30d'];
+  const chartModes: { key: ChartMode; label: string }[] = [
+    { key: 'process', label: 'Process' },
+    { key: 'paper', label: 'Paper ticks' },
+    { key: 'world', label: 'World' },
+    { key: 'jvm', label: 'JVM' }
+  ];
+
+  function readInitialQuery(): URLSearchParams {
+    try {
+      return new URLSearchParams(window.location.search);
+    } catch {
+      return new URLSearchParams();
+    }
+  }
+
+  function parseEpochParam(raw: string | null): number | null {
+    if (!raw) return null;
+    const n = Number(raw);
+    return Number.isFinite(n) && n > 0 ? Math.floor(n) : null;
+  }
+
+  function epochToInput(epochSeconds: number): string {
+    const d = new Date(epochSeconds * 1000);
+    if (Number.isNaN(d.getTime())) return '';
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  const initialQuery = readInitialQuery();
+  const initialSpan = initialQuery.get('hspan');
+  const initialFrom = parseEpochParam(initialQuery.get('hfrom'));
+  const initialTo = parseEpochParam(initialQuery.get('hto'));
+  const initialCustom = initialSpan === 'custom' && initialFrom !== null && initialTo !== null && initialFrom < initialTo;
+  const initialSpike = parseEpochParam(initialQuery.get('spike'));
+
   let PerformanceChart = $state<any>(null);
-  let data = $state<OverviewData | null>(null);
+  let data = $state<PerfOverviewData | null>(null);
   let loading = $state(true);
   let error = $state('');
   let pollTimer: number | null = null;
+  let livePendingTimer: number | null = null;
+  let liveRetryCount = 0;
+  let reqSeq = 0;
   let spark = $state<SparkData | null>(null);
   let sparkLoading = $state(false);
   let sparkError = $state('');
@@ -48,14 +185,27 @@
   let sparkTimeout = $state(30);
   let sparkCheckTimer: number | null = null;
   let sparkWatchUntil = 0;
-  let hist = $state<HistoryData | null>(null);
-  let histRange = $state('1h');
+  let hist = $state<PerfHistoryData | null>(null);
+  let histRange = $state(initialCustom ? 'custom' : initialSpan && histRanges.includes(initialSpan) ? initialSpan : '1h');
+  let histFromEpoch = $state<number | null>(initialCustom ? initialFrom : null);
+  let histToEpoch = $state<number | null>(initialCustom ? initialTo : null);
   let histLoading = $state(false);
   let histError = $state('');
-  const histRanges = ['15m', '1h', '6h', '24h', '7d', '30d'];
+  let histSeq = 0;
+  let customOpen = $state(false);
+  let customError = $state('');
+  let customFromInput = $state(initialCustom && initialFrom !== null ? epochToInput(initialFrom) : '');
+  let customToInput = $state(initialCustom && initialTo !== null ? epochToInput(initialTo) : '');
+  let chartMode = $state<ChartMode>('process');
   let telemetry = $state<TelemetryInfo | null>(null);
   let telemetryError = $state('');
   let telemetryTimer: number | null = null;
+  let selectedSpike = $state<number | null>(initialSpike);
+  let correlation = $state<CorrelationData | null>(null);
+  let correlationLoading = $state(false);
+  let correlationError = $state('');
+  let corrSeq = 0;
+  let corrServerTracked = '';
 
   const ranges = [
     { key: '15m', label: '15m' },
@@ -65,15 +215,30 @@
   ];
 
   async function load(silent = false) {
+    const seq = ++reqSeq;
     if (!silent) loading = true;
     try {
-      const next = await api<OverviewData>(`/servers/${serverId}/overview?range=${range}`);
+      const next = await api<PerfOverviewData>(`/servers/${serverId}/overview?range=${range}`);
+      if (seq !== reqSeq) return;
       data = next;
       error = '';
+      if (next.stats?.live_pending) {
+        if (liveRetryCount < 3) {
+          liveRetryCount += 1;
+          if (livePendingTimer === null) {
+            livePendingTimer = window.setTimeout(() => {
+              livePendingTimer = null;
+              load(true);
+            }, 700);
+          }
+        }
+      } else {
+        liveRetryCount = 0;
+      }
     } catch (err) {
       if (!data) error = err instanceof Error ? err.message : 'Could not load performance data';
     } finally {
-      loading = false;
+      if (seq === reqSeq) loading = false;
     }
   }
 
@@ -92,6 +257,11 @@
   $effect(() => {
     serverId;
     range;
+    if (livePendingTimer !== null) {
+      window.clearTimeout(livePendingTimer);
+      livePendingTimer = null;
+    }
+    liveRetryCount = 0;
     load();
   });
 
@@ -104,20 +274,32 @@
   });
 
   async function loadHist(silent = false) {
+    const seq = ++histSeq;
     if (!silent) histLoading = true;
     try {
-      hist = await api<HistoryData>(`/servers/${serverId}/history?range=${histRange}`);
+      if (histRange === 'custom' && (histFromEpoch === null || histToEpoch === null)) {
+        if (seq === histSeq) histError = 'Choose both a start and an end time for the custom range.';
+        return;
+      }
+      let url = `/servers/${serverId}/history?range=${encodeURIComponent(histRange)}`;
+      if (histRange === 'custom') url += `&from=${histFromEpoch}&to=${histToEpoch}`;
+      const next = await api<PerfHistoryData>(url);
+      if (seq !== histSeq) return;
+      hist = next;
       histError = '';
     } catch (err) {
+      if (seq !== histSeq) return;
       if (!hist) histError = err instanceof Error ? err.message : 'Could not load retained history';
     } finally {
-      histLoading = false;
+      if (seq === histSeq) histLoading = false;
     }
   }
 
   $effect(() => {
     serverId;
     histRange;
+    histFromEpoch;
+    histToEpoch;
     hist = null;
     histError = '';
     loadHist();
@@ -188,6 +370,176 @@
     });
   }
 
+  function setHistRange(next: string) {
+    customOpen = false;
+    customError = '';
+    const same = histRange === next && histFromEpoch === null && histToEpoch === null;
+    histRange = next;
+    histFromEpoch = null;
+    histToEpoch = null;
+    updateQuery({ hspan: next, hfrom: null, hto: null }, true);
+    if (same) loadHist();
+  }
+
+  function toggleCustomPanel() {
+    customError = '';
+    if (!customOpen) {
+      const now = Math.floor(Date.now() / 1000);
+      if (!customFromInput) customFromInput = epochToInput(histFromEpoch ?? now - 3600);
+      if (!customToInput) customToInput = epochToInput(histToEpoch ?? now);
+    }
+    customOpen = !customOpen;
+  }
+
+  function applyCustomRange() {
+    customError = '';
+    if (!customFromInput || !customToInput) {
+      customError = 'Choose both a start and an end time.';
+      return;
+    }
+    const fromMs = new Date(customFromInput).getTime();
+    const toMs = new Date(customToInput).getTime();
+    if (!Number.isFinite(fromMs) || !Number.isFinite(toMs)) {
+      customError = 'Choose both a start and an end time.';
+      return;
+    }
+    const from = Math.floor(fromMs / 1000);
+    const to = Math.floor(toMs / 1000);
+    if (from >= to) {
+      customError = 'Start time must be earlier than end time.';
+      return;
+    }
+    const unchanged = histRange === 'custom' && histFromEpoch === from && histToEpoch === to;
+    customOpen = false;
+    histRange = 'custom';
+    histFromEpoch = from;
+    histToEpoch = to;
+    updateQuery({ hspan: 'custom', hfrom: String(from), hto: String(to) }, true);
+    if (unchanged) loadHist();
+  }
+
+  function clearCustomRange() {
+    customOpen = false;
+    customError = '';
+    const already = histRange === '1h' && histFromEpoch === null && histToEpoch === null;
+    histRange = '1h';
+    histFromEpoch = null;
+    histToEpoch = null;
+    updateQuery({ hspan: '1h', hfrom: null, hto: null }, true);
+    if (already) loadHist();
+  }
+
+  function eventTs(ev: PerfAlertEvent): number | null {
+    if (ev.ts !== null && ev.ts !== undefined) {
+      const n = Number(ev.ts);
+      if (Number.isFinite(n)) return n;
+    }
+    if (ev.time) {
+      const parsed = Date.parse(ev.time);
+      if (Number.isFinite(parsed)) return parsed / 1000;
+    }
+    return null;
+  }
+
+  function eventTimeLabel(ev: PerfAlertEvent): string {
+    if (ev.time) return formatDateTime(ev.time);
+    const ts = eventTs(ev);
+    if (ts !== null) return formatDateTime(new Date(ts * 1000).toISOString());
+    return 'Time unknown';
+  }
+
+  function consoleTime(line: CorrelationConsoleLine): string {
+    if (line.time) return formatTime(line.time);
+    if (line.ts !== null && line.ts !== undefined) {
+      const n = Number(line.ts);
+      if (Number.isFinite(n)) return formatTime(new Date(n * 1000).toISOString());
+    }
+    return '--:--:--';
+  }
+
+  function hasAny(...values: unknown[]): boolean {
+    return values.some((v) => v !== null && v !== undefined && Number.isFinite(Number(v)));
+  }
+
+  function fmtNum(value: number | null | undefined, digits = 1, suffix = ''): string {
+    if (value === null || value === undefined || !Number.isFinite(Number(value))) return 'Not reported';
+    return `${Number(value).toFixed(digits)}${suffix}`;
+  }
+
+  function fmtMaybe(value: number | null | undefined, digits = 1, suffix = ''): string {
+    if (value === null || value === undefined || !Number.isFinite(Number(value))) return '—';
+    return `${Number(value).toFixed(digits)}${suffix}`;
+  }
+
+  function sampleTimeLabel(sample: CorrelationSample | null): string {
+    if (!sample) return 'No retained sample at this time';
+    let base = 'Time not recorded';
+    if (sample.ts !== null && sample.ts !== undefined && Number.isFinite(Number(sample.ts))) {
+      base = formatDateTime(new Date(Number(sample.ts) * 1000).toISOString());
+    } else if (sample.t) {
+      base = formatDateTime(sample.t);
+    }
+    if (sample.age_seconds !== null && sample.age_seconds !== undefined && Number.isFinite(Number(sample.age_seconds))) {
+      return `${base} · ${Math.abs(Math.round(Number(sample.age_seconds)))}s from spike`;
+    }
+    return base;
+  }
+
+  function handlePointClick(payload: { ts: number; t?: string | null }) {
+    if (!Number.isFinite(payload.ts)) return;
+    const sec = Math.max(0, Math.floor(payload.ts));
+    selectSpike(sec);
+  }
+
+  function selectSpike(ts: number) {
+    const sec = Math.max(0, Math.floor(ts));
+    selectedSpike = sec;
+    updateQuery({ spike: String(sec) }, true);
+    loadCorrelation(sec);
+  }
+
+  async function loadCorrelation(ts: number) {
+    const seq = ++corrSeq;
+    correlation = null;
+    correlationError = '';
+    correlationLoading = true;
+    try {
+      const res = await api<CorrelationData>(`/servers/${serverId}/correlation?ts=${Math.floor(ts)}&window=60`);
+      if (seq !== corrSeq) return;
+      correlation = res;
+    } catch (err) {
+      if (seq !== corrSeq) return;
+      correlationError = err instanceof Error ? err.message : 'Could not load event correlation';
+    } finally {
+      if (seq === corrSeq) correlationLoading = false;
+    }
+  }
+
+  function clearSpike() {
+    corrSeq++;
+    selectedSpike = null;
+    correlation = null;
+    correlationError = '';
+    correlationLoading = false;
+    updateQuery({ spike: null }, true);
+  }
+
+  $effect(() => {
+    const id = serverId;
+    if (corrServerTracked === '') {
+      corrServerTracked = id;
+      return;
+    }
+    if (id === corrServerTracked) return;
+    corrServerTracked = id;
+    corrSeq++;
+    selectedSpike = null;
+    correlation = null;
+    correlationError = '';
+    correlationLoading = false;
+    updateQuery({ spike: null }, true);
+  });
+
   function onServerChanged(e: Event) {
     if ((e as CustomEvent<string>).detail === serverId) setTimeout(() => load(true), 900);
   }
@@ -196,6 +548,7 @@
     import('./PerformanceChart.svelte').then((m) => {
       PerformanceChart = m.default;
     });
+    if (selectedSpike !== null) loadCorrelation(selectedSpike);
     pollTimer = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         load(true);
@@ -214,6 +567,10 @@
       if (pollTimer) window.clearInterval(pollTimer);
       if (sparkCheckTimer) window.clearInterval(sparkCheckTimer);
       if (telemetryTimer) window.clearInterval(telemetryTimer);
+      if (livePendingTimer !== null) {
+        window.clearTimeout(livePendingTimer);
+        livePendingTimer = null;
+      }
       window.removeEventListener('mallard-server-changed', onServerChanged);
     };
   });
@@ -228,12 +585,67 @@
   const telemetryGcRuns = $derived((telemetry?.jvm?.garbage_collectors ?? []).reduce((sum, g) => sum + Math.max(0, Number(g.count || 0)), 0));
   const telemetryGcMs = $derived((telemetry?.jvm?.garbage_collectors ?? []).reduce((sum, g) => sum + Math.max(0, Number(g.time_ms || 0)), 0));
   const name = $derived(data?.server.name ?? server?.name ?? 'Server');
+  const sourceLabel = $derived(
+    stats?.live_pending
+      ? 'refreshing live sample…'
+      : stats?.source === 'live'
+        ? 'live cache'
+        : stats?.source === 'database'
+          ? 'last Crafty sample'
+          : ''
+  );
   const warningLines = $derived.by(() => {
     const lines = data?.recent_logs ?? [];
     return lines
       .map((text) => ({ text, level: parseLogLevel(text) }))
       .filter((l) => l.level === 'warn' || l.level === 'error')
       .slice(-12);
+  });
+  const histEvents = $derived.by(() => {
+    const list = [...(hist?.events ?? [])];
+    return list.sort((a, b) => (eventTs(a) ?? 0) - (eventTs(b) ?? 0));
+  });
+  const customRangeText = $derived.by(() => {
+    if (histRange !== 'custom' || histFromEpoch === null || histToEpoch === null) return '';
+    return `${formatDateTime(new Date(histFromEpoch * 1000).toISOString())} → ${formatDateTime(new Date(histToEpoch * 1000).toISOString())}`;
+  });
+  const seriesSourceNote = $derived.by(() => {
+    const s = hist?.series_sources;
+    if (!s) return '';
+    const paper = s.tick ? 'Mallard Bridge retention' : 'not reported';
+    const world = s.world ? 'Mallard Bridge retention' : 'not reported';
+    const jvm = s.jvm ? 'Mallard Bridge retention' : 'not reported';
+    return `Paper series source: ${paper}; process series: Crafty server statistics · world: ${world} · JVM: ${jvm}`;
+  });
+  const corrSample = $derived<CorrelationSample | null>(correlation?.sample ?? null);
+  const corrActive = $derived(correlation?.alerts?.active ?? []);
+  const corrConsole = $derived(correlation?.console_lines ?? []);
+  const corrEvents = $derived.by(() => {
+    const c = correlation;
+    if (!c) return [] as PerfAlertEvent[];
+    const map = new Map<string, PerfAlertEvent>();
+    for (const ev of [...(c.alerts?.events ?? []), ...(c.events ?? [])]) {
+      const key = `${ev.id ?? ''}:${ev.rule_id ?? ''}:${ev.ts ?? ev.time ?? ''}:${ev.kind ?? ''}:${ev.message ?? ''}`;
+      if (!map.has(key)) map.set(key, ev);
+    }
+    return [...map.values()].sort((a, b) => (eventTs(a) ?? 0) - (eventTs(b) ?? 0));
+  });
+  const corrSpikeTime = $derived.by(() => {
+    const ts = correlation?.ts ?? selectedSpike;
+    if (ts === null || ts === undefined || !Number.isFinite(Number(ts))) return '';
+    return formatDateTime(new Date(Number(ts) * 1000).toISOString());
+  });
+  const correlationSparkDisabled = $derived(
+    Boolean(sparkBusy || !spark || spark.running || !spark.available || !spark.server_running || !spark.permissions.commands)
+  );
+  const correlationSparkHint = $derived.by(() => {
+    if (!spark) return 'Checking spark status…';
+    if (!spark.permissions.commands) return 'Starting a spark profile requires the Commands permission.';
+    if (!spark.server_running) return 'The server must be online to start a spark profile.';
+    if (spark.running) return 'A spark profiler session is already running.';
+    if (!spark.available) return spark.reason || 'spark is unavailable on this server.';
+    if (sparkBusy) return 'Starting spark…';
+    return '';
   });
 
   function setRange(next: string) {
@@ -255,6 +667,8 @@
         <p class="head-sub">
           Real Crafty server statistics · process CPU, memory and players aligned on one time axis
           {#if stats?.sampled_at}<span class="dot-sep">·</span> last sample {relativeTime(stats.sampled_at)}{/if}
+          {#if sourceLabel}<span class="dot-sep">·</span> {sourceLabel}{/if}
+          {#if stats?.stale}<span class="dot-sep stale">· telemetry stale</span>{/if}
         </p>
       </div>
       <div class="head-actions">
@@ -305,7 +719,7 @@
             <span class="sub">{telemetryTotalChunks} loaded chunks · GC {telemetryGcRuns} runs / {telemetryGcMs} ms</span>
           {:else}
             <span class="value muted">Not collected</span>
-            <span class="sub">Next stage with retention store</span>
+            <span class="sub">No Paper telemetry</span>
           {/if}
         </div>
       </section>
@@ -334,7 +748,7 @@
           </div>
         {:else if PerformanceChart}
           <div class="chart-box">
-            <PerformanceChart {points} theme={themeState.theme} {range} />
+            <PerformanceChart {points} theme={themeState.theme} {range} onPointClick={handlePointClick} />
           </div>
           <p class="chart-note">
             <Clock3 size={12} /> {points.length} samples · {ranges.find((r) => r.key === range)?.label ?? range} · source: Crafty server statistics
@@ -437,14 +851,41 @@
           <div>
             <h2><Clock3 size={15} /> Retained history · Mallard store</h2>
             <p class="sub">
-              Separate bounded SQLite metrics store with 15m, 1h, 6h, 24h, 7d and 30d ranges. Older ranges average into buckets; missing samples stay as gaps, never zero.
+              Separate bounded SQLite metrics store with 15m, 1h, 6h, 24h, 7d and 30d ranges plus a custom window. Older ranges average into buckets; missing samples stay as gaps, never zero. Paper, world and JVM series come from Mallard Bridge telemetry when live.
             </p>
           </div>
-          <div class="range-tabs" role="tablist" aria-label="Retained history range">
-            {#each histRanges as r (r)}
-              <button class="range-tab" class:active={histRange === r} role="tab" aria-selected={histRange === r} onclick={() => (histRange = r)}>{r}</button>
-            {/each}
+          <div class="range-tools">
+            <div class="range-tabs" role="tablist" aria-label="Retained history range">
+              {#each histRanges as r (r)}
+                <button class="range-tab" class:active={histRange === r} role="tab" aria-selected={histRange === r} onclick={() => setHistRange(r)}>{r}</button>
+              {/each}
+            </div>
+            <button class="btn small custom-range-toggle" class:active={histRange === 'custom' || customOpen} onclick={toggleCustomPanel} aria-expanded={customOpen} title="Choose a custom retained history window">
+              <Clock3 size={12} /> Custom range
+            </button>
           </div>
+        </div>
+        {#if customOpen}
+          <div class="custom-range-panel">
+            <label class="field">
+              <span>From</span>
+              <input type="datetime-local" bind:value={customFromInput} disabled={histLoading} />
+            </label>
+            <label class="field">
+              <span>To</span>
+              <input type="datetime-local" bind:value={customToInput} disabled={histLoading} />
+            </label>
+            <div class="custom-range-actions">
+              <button class="btn btn-primary small" onclick={applyCustomRange} disabled={histLoading}>Apply</button>
+              <button class="btn small" onclick={clearCustomRange} disabled={histLoading}>Clear</button>
+            </div>
+            {#if customError}<div class="form-error" role="alert"><AlertTriangle size={13} /><span>{customError}</span></div>{/if}
+          </div>
+        {/if}
+        <div class="chart-mode-tabs" role="tablist" aria-label="Retained history chart mode">
+          {#each chartModes as m (m.key)}
+            <button class="chart-mode-tab" class:active={chartMode === m.key} role="tab" aria-selected={chartMode === m.key} onclick={() => (chartMode = m.key)}>{m.label}</button>
+          {/each}
         </div>
         {#if histError && !hist}
           <div class="empty compact error"><AlertTriangle size={16} /><div><strong>Could not load retained history</strong><p>{histError}</p></div></div>
@@ -455,25 +896,132 @@
             <div class="empty">
               <Clock3 size={18} />
               <div>
-                <strong>No retained samples in this {histRange} range yet</strong>
+                <strong>No retained samples in {histRange === 'custom' ? 'this custom window' : `this ${histRange} range`} yet</strong>
                 <p>Mallard's background collector records a host and per-server sample every {hist.sample_interval_seconds ?? 30}s and keeps {hist.retention_days ?? 30} days. New samples appear here automatically.</p>
               </div>
             </div>
           {:else if PerformanceChart}
             <div class="chart-box">
-              <PerformanceChart points={hist.points} theme={themeState.theme} range={histRange} />
+              <PerformanceChart points={hist.points} theme={themeState.theme} range={histRange} mode={chartMode} events={hist.events ?? []} onPointClick={handlePointClick} />
             </div>
           {:else}
             <div class="empty"><LoaderCircle size={17} class="spin" /><div><strong>Loading chart modules…</strong><p>The retained samples are ready; chart modules load on demand.</p></div></div>
           {/if}
           {#if hist.points.length > 0}
             <p class="chart-note">
-              <Clock3 size={12} /> {hist.points.length} buckets from {hist.samples} samples · {histRange} · bucket {hist.bucket_seconds}s · source: Mallard retention store
+              <Clock3 size={12} /> {hist.points.length} buckets from {hist.samples} samples · {histRange === 'custom' ? `custom (${customRangeText})` : histRange} · bucket {hist.bucket_seconds}s · source: Mallard retention store
               {#if hist.oldest_sample}<span>· oldest retained {formatTime(hist.oldest_sample)}</span>{/if}
+              {#if hist.last_collected}<span>· last collected {relativeTime(hist.last_collected)}</span>{/if}
+              {#if hist.stale}<span class="stale">· retained history is stale</span>{/if}
             </p>
+            {#if seriesSourceNote}
+              <p class="chart-note"><Info size={12} /> {seriesSourceNote}</p>
+            {/if}
+            {#if histEvents.length > 0}
+              <div class="alert-events">
+                <h3><AlertTriangle size={13} /> Alert events in range <span class="count-pill">{histEvents.length}</span></h3>
+                <div class="alert-events-list">
+                  {#each histEvents as ev, i (ev.id ?? `${ev.ts ?? ev.time ?? i}-${ev.rule_id ?? ''}-${i}`)}
+                    <div class="alert-event-chip" class:firing={ev.kind === 'firing'} class:resolved={ev.kind === 'resolved'}>
+                      <span class="event-time">{eventTimeLabel(ev)}</span>
+                      <span class="pill" class:pill-danger={ev.kind === 'firing'} class:pill-ok={ev.kind === 'resolved'}>{ev.kind ?? 'event'}</span>
+                      <span class="event-msg">{ev.message || ev.rule_id || 'Alert event'}</span>
+                    </div>
+                  {/each}
+                </div>
+              </div>
+            {:else}
+              <p class="chart-note"><Info size={12} /> No alert events in this range.</p>
+            {/if}
           {/if}
         {/if}
       </section>
+
+      {#if selectedSpike !== null || correlationLoading || correlationError}
+        <section class="section correlation-panel">
+          <div class="section-head">
+            <div>
+              <h2><Activity size={15} /> Event correlation</h2>
+              <p class="sub">
+                {#if corrSpikeTime}
+                  Spike {corrSpikeTime} · ±{correlation?.window_seconds ?? 60}s window · nearest retained sample, alerts and nearby console lines
+                {/if}
+              </p>
+            </div>
+            <div class="corr-head-actions">
+              <button class="icon-btn" onclick={clearSpike} aria-label="Clear correlation selection" title="Clear selection"><X size={15} /></button>
+            </div>
+          </div>
+          {#if correlationLoading && !correlation}
+            <div class="loading"><LoaderCircle size={16} class="spin" /> Correlating metrics, alerts and console lines…</div>
+          {:else if correlationError}
+            <div class="empty compact error"><AlertTriangle size={16} /><div><strong>Could not load event correlation</strong><p>{correlationError}</p></div></div>
+          {:else if correlation}
+            <div class="corr-grid">
+              <div class="corr-stat"><span>Nearest sample</span><strong>{sampleTimeLabel(corrSample)}</strong></div>
+              <div class="corr-stat"><span>Process CPU</span><strong class="tabular">{corrSample ? fmtNum(corrSample.cpu, 1, '%') : 'Not reported'}</strong></div>
+              <div class="corr-stat"><span>Process memory</span><strong class="tabular">{corrSample ? fmtNum(corrSample.mem_percent, 1, '%') : 'Not reported'}</strong></div>
+              <div class="corr-stat"><span>Players online</span><strong class="tabular">{corrSample && corrSample.online !== null && corrSample.online !== undefined ? `${corrSample.online}${corrSample.max !== null && corrSample.max !== undefined ? ` / ${corrSample.max}` : ''}` : 'Not reported'}</strong></div>
+              <div class="corr-stat"><span>TPS (1m / 5m / 15m)</span><strong class="tabular">{corrSample && hasAny(corrSample.tps, corrSample.tps_5m, corrSample.tps_15m) ? `${fmtMaybe(corrSample.tps, 2)} / ${fmtMaybe(corrSample.tps_5m, 2)} / ${fmtMaybe(corrSample.tps_15m, 2)}` : 'Not reported'}</strong></div>
+              <div class="corr-stat"><span>MSPT</span><strong class="tabular">{corrSample ? fmtNum(corrSample.mspt, 2, ' ms') : 'Not reported'}</strong></div>
+              <div class="corr-stat"><span>Entities / chunks</span><strong class="tabular">{corrSample && hasAny(corrSample.entities, corrSample.chunks) ? `${fmtMaybe(corrSample.entities, 0)} / ${fmtMaybe(corrSample.chunks, 0)}` : 'Not reported'}</strong></div>
+              <div class="corr-stat"><span>JVM heap used / max</span><strong class="tabular">{corrSample && hasAny(corrSample.jvm_used_mb, corrSample.jvm_max_mb) ? `${fmtMaybe(corrSample.jvm_used_mb, 0)} / ${fmtMaybe(corrSample.jvm_max_mb, 0)} MB` : 'Not reported'}</strong></div>
+            </div>
+            <div class="corr-cols">
+              <div class="corr-block">
+                <h3><AlertTriangle size={13} /> Alert events in window</h3>
+                {#if corrActive.length > 0}
+                  <div class="corr-active-list">
+                    {#each corrActive as alert, i (alert.key ?? `${alert.rule_id ?? 'alert'}-${i}`)}
+                      <div class="corr-active"><span class="pill pill-warn">Active</span><strong>{alert.label ?? alert.rule_id ?? 'Alert'}</strong>{#if alert.message}<span>{alert.message}</span>{/if}</div>
+                    {/each}
+                  </div>
+                {/if}
+                {#if corrEvents.length === 0}
+                  <p class="spark-empty">No alert events in this window.</p>
+                {:else}
+                  <ul class="corr-event-list">
+                    {#each corrEvents as ev, i (ev.id ?? `${ev.ts ?? ev.time ?? i}-${ev.rule_id ?? ''}-${i}`)}
+                      <li>
+                        <span class="event-time">{eventTimeLabel(ev)}</span>
+                        <span class="pill" class:pill-danger={ev.kind === 'firing'} class:pill-ok={ev.kind === 'resolved'}>{ev.kind ?? 'event'}</span>
+                        <span class="corr-event-msg">{ev.message || ev.rule_id || 'Alert event'}</span>
+                      </li>
+                    {/each}
+                  </ul>
+                {/if}
+              </div>
+              <div class="corr-block">
+                <h3><TerminalSquare size={13} /> Console lines in window</h3>
+                {#if correlation.logs_allowed === false}
+                  <div class="empty compact"><LockKeyhole size={15} /><div><strong>Logs permission required</strong><p>Console lines are not shared with this account. Metrics and alert correlation remain available.</p></div></div>
+                {:else if corrConsole.length === 0}
+                  <p class="spark-empty">No console lines in this window.</p>
+                {:else}
+                  <div class="corr-console mono scroll-thin">
+                    {#each corrConsole as line, i (i)}
+                      {@const lvl = line.level && ['info', 'warn', 'error', 'debug'].includes(line.level) ? line.level : parseLogLevel(line.text)}
+                      <div class="corr-console-row" class:error={lvl === 'error'} class:warn={lvl === 'warn'} class:debug={lvl === 'debug'}>
+                        <span class="corr-time">{consoleTime(line)}</span>
+                        <span class="corr-level">{lvl}</span>
+                        <span class="corr-text">{line.text}</span>
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
+              </div>
+            </div>
+            <div class="corr-actions">
+              <button class="btn btn-primary" onclick={startSpark} disabled={correlationSparkDisabled} title={correlationSparkHint || 'Start a spark profiler session'}>
+                {#if sparkBusy}<LoaderCircle size={13} class="spin" /> Starting…{:else}<Play size={13} /> Start spark profile{/if}
+              </button>
+              <button class="btn" onclick={() => navigate(`/mallard/servers/${serverId}/console`)}><TerminalSquare size={13} /> Open console</button>
+              <button class="btn" onclick={clearSpike}><X size={13} /> Clear selection</button>
+              {#if correlationSparkHint}<span class="corr-hint"><Info size={12} /> {correlationSparkHint}</span>{/if}
+            </div>
+          {/if}
+        </section>
+      {/if}
 
       <section class="spark-card">
         <div class="section-head">
@@ -563,7 +1111,7 @@
           <div class="section-head">
             <div>
               <h2><AlertTriangle size={15} /> Recent warnings and errors</h2>
-              <p class="sub">From Crafty's recent console buffer ({data.recent_logs.length} lines) — full log/metric correlation needs the retention store.</p>
+              <p class="sub">From Crafty's recent console buffer ({data.recent_logs.length} lines). Click a spike in the retained chart to correlate metrics, alerts and nearby console lines.</p>
             </div>
             <button class="link-btn" onclick={() => navigate(`/mallard/servers/${serverId}/console`)}>Open console <ArrowRight size={13} /></button>
           </div>
@@ -648,6 +1196,56 @@
   .tel-table td { padding: 5px 7px; border-bottom: 1px solid var(--border); color: var(--text-soft); white-space: nowrap; }
   .tel-table tr:last-child td { border-bottom: none; }
   .retained-section { margin-bottom: 4px; }
+  .btn.small { height: 27px; padding: 0 8px; font-size: 11.5px; }
+  .range-tools { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 6px; flex: none; }
+  .custom-range-toggle.active { border-color: var(--accent-border); color: var(--accent-bright); background: var(--accent-soft); }
+  .custom-range-panel { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; padding: 9px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+  .custom-range-panel .field { display: grid; gap: 4px; font-size: 11px; font-weight: 560; color: var(--muted); }
+  .custom-range-panel input { height: 30px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-elevated); color: var(--text); font-size: 11.5px; outline: none; color-scheme: dark; }
+  .custom-range-panel input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .custom-range-actions { display: flex; gap: 6px; }
+  .form-error { display: flex; align-items: flex-start; gap: 6px; padding: 8px 9px; border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent); border-radius: 6px; background: var(--danger-soft); color: var(--danger); font-size: 11.5px; line-height: 1.4; }
+  .custom-range-panel .form-error { flex-basis: 100%; margin: 0; }
+  .chart-mode-tabs { display: inline-flex; flex-wrap: wrap; gap: 2px; margin-bottom: 8px; padding: 2px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-elevated); }
+  .chart-mode-tab { height: 25px; padding: 0 9px; border: none; border-radius: 5px; background: transparent; color: var(--muted); font-size: 11px; font-weight: 570; }
+  .chart-mode-tab:hover { color: var(--text); }
+  .chart-mode-tab.active { background: var(--surface-active); color: var(--text); box-shadow: inset 0 0 0 1px var(--border-strong); }
+  .alert-events { margin-top: 10px; }
+  .alert-events h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; font-size: 11.5px; font-weight: 610; color: var(--text-soft); }
+  .alert-events h3 :global(svg) { color: var(--muted); }
+  .count-pill { padding: 1px 6px; border-radius: 999px; background: var(--surface-active); color: var(--muted); font-size: 10px; font-weight: 600; }
+  .alert-events-list { display: grid; gap: 4px; max-height: 180px; overflow-y: auto; }
+  .alert-event-chip { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 5px 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-elevated); font-size: 11px; color: var(--text-soft); }
+  .alert-event-chip.firing { border-left: 2px solid var(--danger); }
+  .alert-event-chip.resolved { border-left: 2px solid var(--accent); }
+  .event-time { color: var(--faint); font-size: 10px; font-family: var(--font-mono); white-space: nowrap; }
+  .event-msg { min-width: 0; overflow-wrap: anywhere; }
+  .correlation-panel { margin-bottom: 22px; padding: 13px 14px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface); }
+  .corr-head-actions { display: flex; align-items: center; gap: 7px; flex: none; }
+  .corr-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; margin-bottom: 12px; }
+  .corr-stat { display: grid; gap: 2px; padding: 8px 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-elevated); min-width: 0; }
+  .corr-stat span { color: var(--faint); font-size: 10px; }
+  .corr-stat strong { font-size: 11.5px; font-weight: 590; color: var(--text-soft); overflow-wrap: anywhere; }
+  .corr-cols { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 14px; }
+  .corr-block { min-width: 0; }
+  .corr-block h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; font-size: 11.5px; font-weight: 610; color: var(--text-soft); }
+  .corr-block h3 :global(svg) { color: var(--muted); }
+  .corr-active-list { display: grid; gap: 4px; margin-bottom: 7px; }
+  .corr-active { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 5px 7px; border: 1px solid color-mix(in srgb, var(--warning) 30%, transparent); border-radius: 6px; background: color-mix(in srgb, var(--warning) 8%, transparent); font-size: 11px; }
+  .corr-event-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 190px; overflow-y: auto; }
+  .corr-event-list li { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 6px; padding: 5px 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-elevated); font-size: 11px; color: var(--text-soft); }
+  .corr-event-msg { flex: 1; min-width: 140px; overflow-wrap: anywhere; }
+  .corr-console { border: 1px solid var(--border); border-radius: 7px; background: var(--bg-elevated); max-height: 210px; overflow: auto; padding: 5px 0; font-size: 10.5px; line-height: 1.55; }
+  .corr-console-row { display: flex; gap: 7px; padding: 1px 8px; color: var(--log-info); min-width: max-content; }
+  .corr-console-row.warn { color: var(--log-warn); }
+  .corr-console-row.error { color: var(--log-error); }
+  .corr-console-row.debug { color: var(--log-debug); }
+  .corr-time { color: var(--faint); flex: none; }
+  .corr-level { width: 34px; flex: none; font-size: 9px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.04em; }
+  .corr-text { white-space: pre; }
+  .corr-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin-top: 12px; padding-top: 11px; border-top: 1px solid var(--border); }
+  .corr-hint { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; color: var(--faint); font-size: 10.5px; }
+  .corr-hint :global(svg) { flex: none; }
   .spark-card { margin-bottom: 22px; padding: 13px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
   .spark-pills { display: flex; align-items: center; gap: 6px; flex: none; }
   .spark-layout { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(220px, 0.65fr); gap: 18px; }
@@ -711,6 +1309,8 @@
     .spark-side { border-left: none; border-top: 1px solid var(--border); padding-left: 0; padding-top: 12px; }
     .telemetry-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .telemetry-detail-grid { grid-template-columns: 1fr; }
+    .corr-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .corr-cols { grid-template-columns: 1fr; }
   }
   @media (max-width: 680px) {
     .page { padding: 16px 14px 32px; }
@@ -721,5 +1321,12 @@
     .metric:nth-child(2n) { border-right: none; margin-right: 0; }
     .metric:nth-child(n + 5) { border-bottom: none; }
     .section-head { flex-wrap: wrap; }
+    .range-tools { justify-content: flex-start; }
+    .custom-range-panel { align-items: stretch; flex-direction: column; }
+    .custom-range-panel .field { width: 100%; }
+    .custom-range-panel input { width: 100%; box-sizing: border-box; }
+    .custom-range-actions .btn { flex: 1; justify-content: center; }
+    .corr-actions .btn { flex: 1; justify-content: center; }
+    .corr-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
 </style>

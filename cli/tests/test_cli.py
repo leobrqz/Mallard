@@ -286,7 +286,7 @@ class StubHandler(BaseHTTPRequestHandler):
         STATE.add("POST", self.path, json.dumps(body).encode(), dict(self.headers))
         if path == "/api/v2/auth/login/":
             if body.get("username") == "tester" and body.get("password") == "correct horse":
-                return self._send(200, {"status": "ok", "data": {"token": "testtoken", "user_id": "1", "page": "/panel/dashboard"}})
+                return self._send(200, {"status": "ok", "data": {"token": "testtoken", "user_id": "1", "page": "/mallard/"}})
             return self._err(401, "INCORRECT_CREDENTIALS", "Incorrect username or password")
         auth = self._auth()
         if auth is None:

@@ -59,7 +59,7 @@ class ModdedInstaller:
 
             if self.websocket_manager().clients:
                 self.websocket_manager().broadcast_page_params(
-                    "/panel/server_detail",
+                    "/mallard/servers",
                     {"id": new_id},
                     "vterm_new_line",
                     {"line": line + "<br />"},

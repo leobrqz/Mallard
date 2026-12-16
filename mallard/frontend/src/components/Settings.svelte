@@ -1,22 +1,24 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import {
-    Activity,
     AlertTriangle,
     Check,
+    ChevronRight,
     Copy,
     ExternalLink,
     Info,
     LoaderCircle,
+    LockKeyhole,
     Moon,
     PlugZap,
     RefreshCw,
+    Settings as SettingsIcon,
     ShieldCheck,
     Sun,
     UserRound,
     X
   } from '@lucide/svelte';
-  import { api } from '../lib/api';
+  import { api, apiV2, ApiError } from '../lib/api';
   import { themeState, applyTheme } from '../lib/theme.svelte';
   import { ui, toast } from '../lib/ui.svelte';
   import { navigate } from '../lib/router.svelte';
@@ -38,6 +40,13 @@
   let error = $state('');
   let copied = $state<string | null>(null);
   let downloadingSupport = $state(false);
+
+  let passwordModal = $state(false);
+  let passwordSaving = $state(false);
+  let passwordError = $state('');
+  let newPassword = $state('');
+  let confirmPassword = $state('');
+  let passwordInputEl = $state<HTMLInputElement | null>(null);
 
   const permissionLabels: [keyof Permissions, string, string][] = [
     ['commands', 'Commands', 'Send console commands and control server lifecycle'],
@@ -95,8 +104,43 @@
     }, 1600);
   }
 
-  function legacy(path: string) {
-    window.location.assign(path);
+  async function openPasswordModal() {
+    newPassword = '';
+    confirmPassword = '';
+    passwordError = '';
+    passwordModal = true;
+    await tick();
+    passwordInputEl?.focus();
+  }
+
+  function closePasswordModal() {
+    if (!passwordSaving) passwordModal = false;
+  }
+
+  async function savePassword(e: SubmitEvent) {
+    e.preventDefault();
+    if (passwordSaving) return;
+    passwordError = '';
+    if (newPassword.length < 8) {
+      passwordError = 'Password must be at least 8 characters.';
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      passwordError = 'Passwords do not match.';
+      return;
+    }
+    passwordSaving = true;
+    try {
+      await apiV2('/users/@me/', { method: 'PATCH', body: JSON.stringify({ password: newPassword }) });
+      toast('Password updated', 'success');
+      newPassword = '';
+      confirmPassword = '';
+      passwordModal = false;
+    } catch (err) {
+      passwordError = err instanceof ApiError ? err.message : err instanceof Error ? err.message : 'Could not update password';
+    } finally {
+      passwordSaving = false;
+    }
   }
 
   async function downloadSupportLogs() {
@@ -146,7 +190,7 @@
           <h1>Settings</h1>
           <span class="pill">Local build · {me.product.version}</span>
         </div>
-        <p class="head-sub">Appearance, account, per-server permissions, preserved OpenMetrics and integration status</p>
+        <p class="head-sub">Appearance, account, per-server permissions, OpenMetrics and integration status</p>
       </div>
       <div class="head-actions">
         <button class="icon-btn" onclick={() => { ui.aboutOpen = true; }} aria-label="About and licenses" title="About &amp; licenses"><Info size={15} /></button>
@@ -207,8 +251,8 @@
 
               <div class="integration-row">
                 <div class="int-main">
-                  <div class="int-title"><strong>OpenMetrics · Prometheus-compatible endpoints</strong><span class="pill pill-ok"><Check size={11} /> Preserved</span></div>
-                  <p>Upstream Crafty handlers remain in place and were verified live in this build. Authenticated with the Crafty session or an API token; no Prometheus server is required for daily use.</p>
+                  <div class="int-title"><strong>OpenMetrics · Prometheus-compatible endpoints</strong><span class="pill pill-ok"><Check size={11} /> Available</span></div>
+                  <p>Crafty's authenticated OpenMetrics endpoints remain available and were verified live in this build. Authenticated with the Crafty session or an API token; no Prometheus server is required for daily use.</p>
                   <div class="endpoint-list">
                     {#each integrations.openmetrics as ep (ep.path)}
                       <div class="endpoint">
@@ -280,7 +324,7 @@
           <div class="section-head">
             <div>
               <h2><UserRound size={15} /> Account &amp; session</h2>
-              <p class="sub">Signed in through the local Crafty backend</p>
+              <p class="sub">Signed in on this Mallard instance</p>
             </div>
           </div>
           <dl class="facts">
@@ -290,6 +334,7 @@
             <div><dt>Roles</dt><dd>{me.user.roles.length ? me.user.roles.join(', ') : 'No roles assigned'}</dd></div>
           </dl>
           <button class="btn btn-primary logout-btn" onclick={() => navigate('/mallard/settings/security')}><ShieldCheck size={13} /> Security, MFA &amp; API keys</button>
+          <button class="btn logout-btn" onclick={openPasswordModal}><LockKeyhole size={13} /> Change password</button>
           <button class="btn logout-btn" onclick={onLogout}>Sign out of Mallard</button>
         </section>
 
@@ -316,31 +361,58 @@
           {/if}
         </section>
 
-        <section class="section">
-          <div class="section-head">
-            <div>
-              <h2><ExternalLink size={15} /> Preserved Crafty administration</h2>
-              <p class="sub">Original workflows remain reachable while Mallard pages are built out</p>
+        {#if me.user.superuser}
+          <section class="section">
+            <div class="section-head">
+              <div>
+                <h2><SettingsIcon size={15} /> Administration</h2>
+                <p class="sub">Mallard settings for access, audit, retention and panel configuration</p>
+              </div>
             </div>
-          </div>
-          <div class="legacy-list">
-            {#if me.user.superuser}
-              <button class="legacy-row" onclick={() => navigate('/mallard/settings/access')}><span><strong>Users &amp; roles</strong><small>Mallard access management (superuser)</small></span><ExternalLink size={13} /></button>
-              <button class="legacy-row" onclick={() => navigate('/mallard/settings/audit')}><span><strong>Audit log</strong><small>Recorded panel, server and Mallard actions (superuser)</small></span><ExternalLink size={13} /></button>
-              <button class="legacy-row" onclick={() => navigate('/mallard/settings/alerts')}><span><strong>Retention &amp; alerts</strong><small>Bounded metrics history, alert rules and Discord notifications (superuser)</small></span><ExternalLink size={13} /></button>
+            <div class="admin-list">
+              <button class="admin-row" onclick={() => navigate('/mallard/settings/access')}><span><strong>Users &amp; roles</strong><small>Mallard access management (superuser)</small></span><ChevronRight size={13} /></button>
+              <button class="admin-row" onclick={() => navigate('/mallard/settings/audit')}><span><strong>Audit log</strong><small>Recorded panel, server and Mallard actions (superuser)</small></span><ChevronRight size={13} /></button>
+              <button class="admin-row" onclick={() => navigate('/mallard/settings/alerts')}><span><strong>Retention &amp; alerts</strong><small>Bounded metrics history, alert rules and Discord notifications (superuser)</small></span><ChevronRight size={13} /></button>
+              <button class="admin-row" onclick={() => navigate('/mallard/settings/panel')}><span><strong>Panel configuration</strong><small>Panel settings, passkeys, privacy and monitoring defaults</small></span><ChevronRight size={13} /></button>
+            </div>
+            {#if activeServer}
+              <button class="link-btn" onclick={() => navigate(`/mallard/servers/${activeServer.id}/overview`)}>Back to {activeServer.name} Overview</button>
             {/if}
-            <button class="legacy-row" onclick={() => legacy('/panel/panel_config')}><span><strong>Crafty panel configuration</strong><small>Users, roles, API keys &amp; settings</small></span><ExternalLink size={13} /></button>
-            <button class="legacy-row" onclick={() => legacy('/panel/activity_logs')}><span><strong>Audit &amp; activity logs</strong><small>Recorded actions, including Mallard changes</small></span><ExternalLink size={13} /></button>
-            <button class="legacy-row" onclick={() => legacy('/panel/dashboard')}><span><strong>Crafty dashboard</strong><small>All upstream tools</small></span><ExternalLink size={13} /></button>
-          </div>
-          {#if activeServer}
-            <button class="link-btn" onclick={() => navigate(`/mallard/servers/${activeServer.id}/overview`)}>Back to {activeServer.name} Overview</button>
-          {/if}
-        </section>
+          </section>
+        {/if}
       </aside>
     </div>
   </div>
 </div>
+
+{#if passwordModal}
+  <div class="modal-overlay animate-fade" role="presentation" onmousedown={(e) => { if (e.target === e.currentTarget) closePasswordModal(); }}>
+    <div class="modal animate-pop" role="dialog" aria-modal="true" aria-labelledby="password-modal-title">
+      <div class="modal-head">
+        <div><h2 id="password-modal-title">Change password</h2><p>{me.user.username} · set a new password for this account</p></div>
+        <button class="icon-btn" onclick={closePasswordModal} disabled={passwordSaving} aria-label="Close"><X size={16} /></button>
+      </div>
+      <form class="modal-body" onsubmit={savePassword} novalidate>
+        <label class="field">
+          <span>New password</span>
+          <input bind:this={passwordInputEl} type="password" bind:value={newPassword} minlength="8" autocomplete="new-password" placeholder="At least 8 characters" disabled={passwordSaving} />
+        </label>
+        <label class="field">
+          <span>Confirm new password</span>
+          <input type="password" bind:value={confirmPassword} minlength="8" autocomplete="new-password" placeholder="Repeat new password" disabled={passwordSaving} />
+          <small>Minimum 8 characters. The password is hashed by the backend and never shown again.</small>
+        </label>
+        {#if passwordError}<div class="form-error" role="alert"><AlertTriangle size={13} /><span>{passwordError}</span></div>{/if}
+        <div class="modal-actions">
+          <button type="button" class="btn" onclick={closePasswordModal} disabled={passwordSaving}>Cancel</button>
+          <button type="submit" class="btn btn-primary" disabled={passwordSaving}>
+            {#if passwordSaving}<LoaderCircle size={13} class="spin" /> Saving…{:else}<LockKeyhole size={13} /> Update password{/if}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+{/if}
 
 <style>
   .page-scroll { height: 100%; overflow-y: auto; overflow-x: hidden; }
@@ -406,15 +478,27 @@
   .perm-copy small { color: var(--faint); font-size: 10.5px; line-height: 1.35; }
   .perm-word { flex: none; font-size: 10.5px; font-weight: 600; color: var(--faint); margin-top: 3px; }
   .perm-word.on { color: var(--accent-bright); }
-  .legacy-list { display: grid; gap: 4px; margin-bottom: 10px; }
-  .legacy-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 7px 8px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--text-soft); text-align: left; }
-  .legacy-row:hover { background: var(--surface-hover); border-color: var(--border); }
-  .legacy-row span { display: grid; gap: 1px; }
-  .legacy-row strong { font-size: 12px; font-weight: 570; }
-  .legacy-row small { color: var(--faint); font-size: 10.5px; }
-  .legacy-row :global(svg) { color: var(--faint); flex: none; }
+  .admin-list { display: grid; gap: 4px; margin-bottom: 10px; }
+  .admin-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 7px 8px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--text-soft); text-align: left; }
+  .admin-row:hover { background: var(--surface-hover); border-color: var(--border); }
+  .admin-row span { display: grid; gap: 1px; }
+  .admin-row strong { font-size: 12px; font-weight: 570; }
+  .admin-row small { color: var(--faint); font-size: 10.5px; }
+  .admin-row :global(svg) { color: var(--faint); flex: none; }
   .link-btn { display: inline-flex; align-items: center; gap: 5px; border: none; background: transparent; padding: 0; color: var(--accent-bright); font-size: 11.5px; font-weight: 550; }
   .link-btn:hover { text-decoration: underline; text-underline-offset: 2px; }
+  .modal-overlay { position: fixed; inset: 0; z-index: 110; display: flex; align-items: flex-start; justify-content: center; padding: 6vh 16px 16px; background: rgba(2, 6, 5, 0.6); backdrop-filter: blur(4px); overflow-y: auto; }
+  .modal { width: min(460px, 100%); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 11px; box-shadow: var(--shadow); overflow: hidden; }
+  .modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
+  .modal-head h2 { margin: 0; font-size: 15px; font-weight: 630; }
+  .modal-head p { margin: 2px 0 0; color: var(--muted); font-size: 11.5px; }
+  .modal-body { padding: 14px 16px 16px; display: grid; gap: 12px; }
+  .field { display: grid; gap: 5px; font-size: 12px; font-weight: 560; color: var(--text-soft); }
+  .field input { width: 100%; height: 34px; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 6px; color: var(--text); padding: 0 9px; font-size: 12.5px; outline: none; }
+  .field input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .field small { color: var(--faint); font-size: 10.5px; font-weight: 450; line-height: 1.4; }
+  .form-error { display: flex; align-items: flex-start; gap: 6px; padding: 8px 9px; border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent); border-radius: 6px; background: var(--danger-soft); color: var(--danger); font-size: 12px; line-height: 1.4; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px; }
   .empty { display: flex; align-items: flex-start; gap: 8px; padding: 12px; border: 1px dashed var(--border-strong); border-radius: 8px; color: var(--muted); font-size: 12px; }
   .empty.error { border-color: color-mix(in srgb, var(--danger) 35%, transparent); color: var(--danger); }
   .empty p { margin: 0; }
@@ -428,5 +512,6 @@
   @media (max-width: 680px) {
     .page { padding: 16px 14px 32px; }
     .theme-grid { grid-template-columns: 1fr; }
+    .modal-overlay { padding: 10px; }
   }
 </style>

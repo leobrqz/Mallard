@@ -1,0 +1,37 @@
+PASS temporary role and user created :: (200, 201)
+PASS temporary user signs in :: 200
+PASS new role grants Commands/Terminal/Logs on server :: {"status":"ok","data":{"user":{"id":"6","username":"mallard_perm","superuser":false,"roles":["mallard perm role"]},"serv
+PASS user with Commands/Terminal passes suggestion permission filter :: 503
+PASS user with Commands can execute a console command :: (200, '{"status":"ok","data":{"accepted":true}}')
+PASS user with Terminal opens live console socket
+PASS admin downgrades role to Logs-only :: (200, '{"status":"ok"}')
+PASS existing session is denied console execute immediately after role change :: 403
+PASS existing session is denied bridge suggestions after role downgrade :: 403
+PASS user loses Commands/Terminal in /me permissions
+PASS open console tab is invalidated over WebSocket after role change
+PASS invalidated console no longer shows command input as writable :: Mallard
+SERVERS
+All servers
+SERVER
+S
+Survival
+0/10 online
+WORKSPACE
+Overview
+Console
+Players
+Performance
+Host
+Backups
+Files
+Plugins
+Schedules
+Config
+Webhooks
+Crafty 4.11.1 · GPLv3
+Settings & integrations
+About & licenses
+PASS no page errors during live permission invalidation :: []
+PASS temporary role and user cleaned up
+
+TOTAL 14 PASS 14 FAIL 0

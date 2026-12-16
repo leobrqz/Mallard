@@ -154,7 +154,7 @@ class WebSocketManager(metaclass=Singleton):
         """Send an event to clients on a page with matching query params.
 
         Args:
-            page (str): Page path, for example ``"/panel/server_detail"``.
+            page (str): Page path, for example ``"/mallard/servers"``.
             params (dict): Query parameters that must match the client's page
                 query parameters.
             event_type (str): Client-side event name to emit.

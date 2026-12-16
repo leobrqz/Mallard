@@ -27,11 +27,6 @@ ALLOWED = {
         "base_handler.py",
         'return ((user["superuser"] and su_mfa) or role_mfa) and not token_data.get(',
     ),
-    # Narrowing here would hide every server from a superuser's non-full-access
-    # key, because server_id_authorized is role based. See check_server_id.
-    ("panel_handler.py", 'superuser = exec_user["superuser"]'),
-    # A fact about the user being edited, not about the caller.
-    ("panel_handler.py", 'if target_user["superuser"]:'),
 }
 
 

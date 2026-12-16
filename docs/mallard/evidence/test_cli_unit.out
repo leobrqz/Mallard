@@ -1,24 +1,2 @@
-test_auth_login_and_token_not_printed (test_cli.DiscoveryAndConfigTests.test_auth_login_and_token_not_printed) ... ok
-test_credential_helper_and_env_precedence (test_cli.DiscoveryAndConfigTests.test_credential_helper_and_env_precedence) ... ok
-test_profiles_and_secret_redaction (test_cli.DiscoveryAndConfigTests.test_profiles_and_secret_redaction) ... ok
-test_version_help_and_discovery (test_cli.DiscoveryAndConfigTests.test_version_help_and_discovery) ... ok
-test_console_filters_suggest_validate_and_execute (test_cli.OutputAndServerTests.test_console_filters_suggest_validate_and_execute) ... ok
-test_console_tail_follow_jsonl_stream (test_cli.OutputAndServerTests.test_console_tail_follow_jsonl_stream) ... ok
-test_health_version_and_json_contract (test_cli.OutputAndServerTests.test_health_version_and_json_contract) ... ok
-test_servers_inspect_and_redaction (test_cli.OutputAndServerTests.test_servers_inspect_and_redaction) ... ok
-test_servers_list_status_resolution_and_jsonl (test_cli.OutputAndServerTests.test_servers_list_status_resolution_and_jsonl) ... ok
-test_api_key_issue_is_intentional_one_time_secret (test_cli.SafetyAndErrorTests.test_api_key_issue_is_intentional_one_time_secret) ... ok
-test_confirmation_dry_run_and_yes_semantics (test_cli.SafetyAndErrorTests.test_confirmation_dry_run_and_yes_semantics) ... ok
-test_delete_running_server_safeguard (test_cli.SafetyAndErrorTests.test_delete_running_server_safeguard) ... ok
-test_dry_run_rejected_on_read_only (test_cli.SafetyAndErrorTests.test_dry_run_rejected_on_read_only) ... ok
-test_error_exit_codes_and_json_errors (test_cli.SafetyAndErrorTests.test_error_exit_codes_and_json_errors) ... ok
-test_plugins_update_uses_backup_and_confirmation (test_cli.SafetyAndErrorTests.test_plugins_update_uses_backup_and_confirmation) ... ok
-test_stop_confirmation_names_server_and_players (test_cli.SafetyAndErrorTests.test_stop_confirmation_names_server_and_players) ... ok
-test_totp_enroll_secret_output_and_settings_panel_dry_run (test_cli.SafetyAndErrorTests.test_totp_enroll_secret_output_and_settings_panel_dry_run) ... ok
-test_update_settings_dry_run_redacts_custom_url (test_cli.SafetyAndErrorTests.test_update_settings_dry_run_redacts_custom_url) ... ok
-test_webhook_secret_never_leaks_and_dry_run_redacts (test_cli.SafetyAndErrorTests.test_webhook_secret_never_leaks_and_dry_run_redacts) ... ok
-
-----------------------------------------------------------------------
-Ran 19 tests in 33.048s
-
-OK
+...................                                                      [100%]
+19 passed in 31.57s

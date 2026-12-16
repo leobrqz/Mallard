@@ -5,7 +5,6 @@
     CalendarClock,
     Check,
     Clock3,
-    ExternalLink,
     LoaderCircle,
     LockKeyhole,
     Pencil,
@@ -46,6 +45,7 @@
   let saving = $state(false);
   let nameEl = $state<HTMLInputElement | null>(null);
   let form = $state({
+    kind: 'regular' as 'regular' | 'reaction',
     name: '',
     action: 'command' as ScheduleItem['action'],
     command: '',
@@ -56,10 +56,13 @@
     start_time: '04:00',
     cron_string: '',
     enabled: true,
-    one_time: false
+    one_time: false,
+    reaction_parent: null as number | null,
+    reactionDelay: 0
   });
 
   const displayName = $derived(data?.server.name ?? server?.name ?? 'Server');
+  const reactionParents = $derived((data?.schedules ?? []).filter((s) => s.interval_type !== 'reaction'));
   const actionLabels: Record<string, string> = {
     start: 'Start server',
     stop: 'Stop server',
@@ -111,6 +114,7 @@
 
   function resetForm() {
     form = {
+      kind: 'regular',
       name: '',
       action: 'command',
       command: '',
@@ -121,7 +125,9 @@
       start_time: '04:00',
       cron_string: '',
       enabled: true,
-      one_time: false
+      one_time: false,
+      reaction_parent: null,
+      reactionDelay: 0
     };
     formError = '';
   }
@@ -134,25 +140,58 @@
     nameEl?.focus();
   }
 
+  async function openReaction(parent: ScheduleItem) {
+    editingId = null;
+    resetForm();
+    form.kind = 'reaction';
+    form.reaction_parent = parent.id;
+    form.reactionDelay = 0;
+    form.action = 'command';
+    form.command = '';
+    form.one_time = false;
+    form.enabled = true;
+    modalOpen = true;
+    await tick();
+    nameEl?.focus();
+  }
+
   function openEdit(item: ScheduleItem) {
-    if (item.interval_type === 'reaction') {
-      toast('Reaction tasks are preserved in the Crafty schedules page', 'default');
-      return;
-    }
     editingId = item.id;
-    form = {
-      name: item.name,
-      action: item.action,
-      command: item.action === 'command' ? item.command : '',
-      action_id: item.action_id ?? data?.backup_policies[0]?.id ?? '',
-      mode: item.cron_string ? 'cron' : 'basic',
-      interval: item.interval > 0 ? item.interval : 1,
-      interval_type: (['minutes', 'hours', 'days'].includes(item.interval_type) ? item.interval_type : 'hours') as 'minutes' | 'hours' | 'days',
-      start_time: item.start_time || '04:00',
-      cron_string: item.cron_string || '',
-      enabled: item.enabled,
-      one_time: item.one_time
-    };
+    if (item.interval_type === 'reaction') {
+      form = {
+        kind: 'reaction',
+        name: item.name,
+        action: item.action,
+        command: item.action === 'command' ? item.command : '',
+        action_id: item.action_id ?? data?.backup_policies[0]?.id ?? '',
+        mode: 'basic',
+        interval: 1,
+        interval_type: 'hours',
+        start_time: '00:00',
+        cron_string: '',
+        enabled: item.enabled,
+        one_time: false,
+        reaction_parent: item.parent ?? null,
+        reactionDelay: item.delay ?? 0
+      };
+    } else {
+      form = {
+        kind: 'regular',
+        name: item.name,
+        action: item.action,
+        command: item.action === 'command' ? item.command : '',
+        action_id: item.action_id ?? data?.backup_policies[0]?.id ?? '',
+        mode: item.cron_string ? 'cron' : 'basic',
+        interval: item.interval > 0 ? item.interval : 1,
+        interval_type: (['minutes', 'hours', 'days'].includes(item.interval_type) ? item.interval_type : 'hours') as 'minutes' | 'hours' | 'days',
+        start_time: item.start_time || '04:00',
+        cron_string: item.cron_string || '',
+        enabled: item.enabled,
+        one_time: item.one_time,
+        reaction_parent: null,
+        reactionDelay: 0
+      };
+    }
     formError = '';
     modalOpen = true;
     tick().then(() => nameEl?.focus());
@@ -180,30 +219,58 @@
       formError = 'Choose a backup policy.';
       return;
     }
-    if (form.mode === 'cron' && !form.cron_string.trim()) {
+    if (form.kind === 'reaction') {
+      const parentId = Number(form.reaction_parent);
+      if (!Number.isInteger(parentId) || parentId <= 0 || !reactionParents.some((p) => p.id === parentId)) {
+        formError = 'Choose an existing parent task.';
+        return;
+      }
+      const delay = Number(form.reactionDelay);
+      if (!Number.isFinite(delay) || delay < 0) {
+        formError = 'Enter a delay of zero or more seconds.';
+        return;
+      }
+    }
+    if (form.kind === 'regular' && form.mode === 'cron' && !form.cron_string.trim()) {
       formError = 'Enter a cron expression such as 0 4 * * *.';
       return;
     }
-    const payload = {
-      name,
-      action: form.action,
-      command: form.action === 'command' ? form.command.trim() : '',
-      action_id: form.action === 'backup' ? form.action_id : null,
-      interval: Number(form.interval) || 1,
-      interval_type: form.mode === 'basic' ? form.interval_type : '',
-      start_time: form.start_time,
-      cron_string: form.mode === 'cron' ? form.cron_string.trim() : '',
-      enabled: form.enabled,
-      one_time: form.one_time
-    };
+    const payload =
+      form.kind === 'reaction'
+        ? {
+            name,
+            action: form.action,
+            command: form.action === 'command' ? form.command.trim() : '',
+            action_id: form.action === 'backup' ? form.action_id : null,
+            interval: 1,
+            interval_type: 'reaction',
+            start_time: '00:00',
+            cron_string: '',
+            enabled: form.enabled,
+            one_time: false,
+            parent: Number(form.reaction_parent),
+            delay: Number(form.reactionDelay)
+          }
+        : {
+            name,
+            action: form.action,
+            command: form.action === 'command' ? form.command.trim() : '',
+            action_id: form.action === 'backup' ? form.action_id : null,
+            interval: Number(form.interval) || 1,
+            interval_type: form.mode === 'basic' ? form.interval_type : '',
+            start_time: form.start_time,
+            cron_string: form.mode === 'cron' ? form.cron_string.trim() : '',
+            enabled: form.enabled,
+            one_time: form.one_time
+          };
     saving = true;
     try {
       if (editingId === null) {
         await api(`/servers/${serverId}/schedules`, { method: 'POST', body: JSON.stringify(payload) });
-        toast('Scheduled task created', 'success');
+        toast(form.kind === 'reaction' ? 'Reaction task created' : 'Scheduled task created', 'success');
       } else {
         await api(`/servers/${serverId}/schedules/${editingId}`, { method: 'PATCH', body: JSON.stringify(payload) });
-        toast('Scheduled task updated', 'success');
+        toast(form.kind === 'reaction' ? 'Reaction task updated' : 'Scheduled task updated', 'success');
       }
       modalOpen = false;
       await load(true);
@@ -277,7 +344,7 @@
   }
 
   function scheduleSummary(item: ScheduleItem): string {
-    if (item.interval_type === 'reaction') return `Reaction child of task #${item.parent ?? '—'}`;
+    if (item.interval_type === 'reaction') return `Delay ${item.delay ?? 0}s · child of task #${item.parent ?? '—'}`;
     if (item.cron_string) return `Cron ${item.cron_string}`;
     const unit = item.interval_type || 'hours';
     return `Every ${item.interval} ${unit}${unit === 'days' ? ` at ${item.start_time}` : ` · start ${item.start_time}`}`;
@@ -299,7 +366,6 @@
       </div>
       <div class="head-actions">
         <button class="icon-btn" onclick={() => load(true)} aria-label="Refresh schedules" title="Refresh"><RefreshCw size={15} class={loading ? 'spin' : ''} /></button>
-        <button class="btn" onclick={() => window.location.assign(`/panel/server_schedules?id=${serverId}`)}><ExternalLink size={12} /> Legacy reaction tasks</button>
         <button class="btn btn-primary" onclick={openCreate} disabled={denied || !data}><Plus size={13} /> New task</button>
       </div>
     </header>
@@ -326,9 +392,9 @@
                 class="toggle-btn"
                 class:on={item.enabled}
                 onclick={() => toggleEnabled(item)}
-                disabled={busy !== null || item.interval_type === 'reaction'}
+                disabled={busy !== null}
                 aria-label={item.enabled ? `Disable ${item.name}` : `Enable ${item.name}`}
-                title={item.interval_type === 'reaction' ? 'Reaction tasks are toggled from their parent' : item.enabled ? 'Enabled — click to disable' : 'Disabled — click to enable'}
+                title={item.enabled ? 'Enabled — click to disable' : 'Disabled — click to enable'}
               >
                 {#if item.enabled}<Power size={15} />{:else}<PowerOff size={15} />{/if}
               </button>
@@ -359,12 +425,15 @@
               <div class="task-actions">
                 <button class="btn small" onclick={() => runNow(item)} disabled={busy !== null} title={item.action === 'command' ? 'Queue this command immediately' : `Run ${actionLabels[item.action]} now`}><Play size={12} /> Run now</button>
                 <button class="btn small" onclick={() => openEdit(item)} disabled={busy !== null} title="Edit task"><Pencil size={12} /> Edit</button>
+                {#if item.interval_type !== 'reaction'}
+                  <button class="btn small" onclick={() => openReaction(item)} disabled={busy !== null} title={`Add reaction task after ${item.name}`}><Repeat size={12} /> Add reaction</button>
+                {/if}
                 <button class="btn small btn-danger" onclick={() => removeTask(item)} disabled={busy !== null} title="Delete task"><Trash2 size={12} /> Delete</button>
               </div>
             </article>
           {/each}
         </div>
-        <p class="footer-note">Tasks run through Crafty's command queue with audit logging. Reaction/chain tasks created in Crafty remain listed here and can be managed in the preserved Crafty schedules page; Mallard edits basic, hourly/minute/daily and cron tasks.</p>
+        <p class="footer-note">Tasks run through Crafty's command queue with audit logging. Reaction tasks run a chosen action after a delay when their parent task fires.</p>
       {/if}
     {/if}
   </div>
@@ -375,15 +444,37 @@
     <div class="modal animate-pop" role="dialog" aria-modal="true" aria-labelledby="schedule-form-title">
       <div class="modal-head">
         <div>
-          <h2 id="schedule-form-title">{editingId === null ? 'New scheduled task' : 'Edit scheduled task'}</h2>
-          <p>{displayName} · runs through Crafty's scheduler</p>
+          <h2 id="schedule-form-title">
+            {form.kind === 'reaction'
+              ? editingId === null ? 'New reaction task' : 'Edit reaction task'
+              : editingId === null ? 'New scheduled task' : 'Edit scheduled task'}
+          </h2>
+          <p>{displayName} · {form.kind === 'reaction' ? 'runs as a reaction through Crafty\'s scheduler' : 'runs through Crafty\'s scheduler'}</p>
         </div>
         <button class="icon-btn" onclick={closeModal} aria-label="Close"><X size={16} /></button>
       </div>
       <form class="modal-body scroll-thin" onsubmit={submitForm}>
+        {#if form.kind === 'reaction'}
+          <div class="info-strip"><Repeat size={13} /><span>Reaction task: runs after its parent task fires, after the chosen delay.</span></div>
+          <div class="field-row">
+            <label class="field">
+              <span>Parent task</span>
+              <select bind:value={form.reaction_parent} disabled={saving}>
+                {#if reactionParents.length === 0}<option value={-1}>No regular tasks available</option>{/if}
+                {#each reactionParents as parent (parent.id)}
+                  <option value={parent.id}>{parent.name} (#{parent.id})</option>
+                {/each}
+              </select>
+            </label>
+            <label class="field">
+              <span>Delay (seconds)</span>
+              <input type="number" min="0" max="86400" bind:value={form.reactionDelay} disabled={saving} placeholder="0" />
+            </label>
+          </div>
+        {/if}
         <label class="field">
           <span>Task name</span>
-          <input bind:this={nameEl} type="text" maxlength="64" bind:value={form.name} placeholder="Nightly backup" disabled={saving} />
+          <input bind:this={nameEl} type="text" maxlength="64" bind:value={form.name} placeholder={form.kind === 'reaction' ? 'Reaction name' : 'Nightly backup'} disabled={saving} />
         </label>
         <div class="field-row">
           <label class="field">
@@ -418,44 +509,50 @@
           <div class="info-strip"><AlertTriangle size={13} /><span>{form.action === 'stop' ? 'Stopping will disconnect players; the server will remain offline until started manually or by another task.' : form.action === 'restart' ? 'Players will be disconnected while the server restarts.' : 'Starts the server if it is currently stopped.'}</span></div>
         {/if}
 
-        <div class="field">
-          <span>Timing</span>
-          <div class="segmented" role="group" aria-label="Timing type">
-            <button type="button" class:active={form.mode === 'basic'} onclick={() => (form.mode = 'basic')}>Simple interval</button>
-            <button type="button" class:active={form.mode === 'cron'} onclick={() => (form.mode = 'cron')}>Cron expression</button>
-          </div>
-        </div>
-        {#if form.mode === 'basic'}
-          <div class="field-row three">
-            <label class="field">
-              <span>Every</span>
-              <input type="number" min="1" max="100000" bind:value={form.interval} disabled={saving} />
-            </label>
-            <label class="field">
-              <span>Unit</span>
-              <select bind:value={form.interval_type} disabled={saving}>
-                <option value="minutes">Minutes</option>
-                <option value="hours">Hours</option>
-                <option value="days">Days</option>
-              </select>
-            </label>
-            <label class="field">
-              <span>Start time (HH:MM)</span>
-              <input type="text" class="mono" bind:value={form.start_time} placeholder="04:00" disabled={saving} maxlength="5" />
-            </label>
-          </div>
-          <small class="hint-text">For daily tasks, start time is the time of day. For minutes/hours Crafty uses it as the schedule anchor.</small>
+        {#if form.kind === 'reaction'}
+          <div class="info-strip"><Repeat size={13} /><span>Runs {Number(form.reactionDelay) || 0} seconds after parent task #{form.reaction_parent ?? '—'} fires. Timing controls do not apply to reaction tasks.</span></div>
         {:else}
-          <label class="field">
-            <span>Cron expression (5 fields: minute hour day month weekday)</span>
-            <input type="text" class="mono" bind:value={form.cron_string} placeholder="0 4 * * *" disabled={saving} spellcheck="false" autocomplete="off" />
-            <small>Examples: <code>0 4 * * *</code> daily at 04:00 · <code>*/15 * * * *</code> every 15 minutes · <code>0 3 * * 0</code> Sundays at 03:00.</small>
-          </label>
+          <div class="field">
+            <span>Timing</span>
+            <div class="segmented" role="group" aria-label="Timing type">
+              <button type="button" class:active={form.mode === 'basic'} onclick={() => (form.mode = 'basic')}>Simple interval</button>
+              <button type="button" class:active={form.mode === 'cron'} onclick={() => (form.mode = 'cron')}>Cron expression</button>
+            </div>
+          </div>
+          {#if form.mode === 'basic'}
+            <div class="field-row three">
+              <label class="field">
+                <span>Every</span>
+                <input type="number" min="1" max="100000" bind:value={form.interval} disabled={saving} />
+              </label>
+              <label class="field">
+                <span>Unit</span>
+                <select bind:value={form.interval_type} disabled={saving}>
+                  <option value="minutes">Minutes</option>
+                  <option value="hours">Hours</option>
+                  <option value="days">Days</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Start time (HH:MM)</span>
+                <input type="text" class="mono" bind:value={form.start_time} placeholder="04:00" disabled={saving} maxlength="5" />
+              </label>
+            </div>
+            <small class="hint-text">For daily tasks, start time is the time of day. For minutes/hours Crafty uses it as the schedule anchor.</small>
+          {:else}
+            <label class="field">
+              <span>Cron expression (5 fields: minute hour day month weekday)</span>
+              <input type="text" class="mono" bind:value={form.cron_string} placeholder="0 4 * * *" disabled={saving} spellcheck="false" autocomplete="off" />
+              <small>Examples: <code>0 4 * * *</code> daily at 04:00 · <code>*/15 * * * *</code> every 15 minutes · <code>0 3 * * 0</code> Sundays at 03:00.</small>
+            </label>
+          {/if}
         {/if}
 
         <div class="checks">
           <label class="check-row"><input type="checkbox" bind:checked={form.enabled} disabled={saving} /><span><strong>Enabled</strong><small>Start running according to the schedule immediately.</small></span></label>
-          <label class="check-row"><input type="checkbox" bind:checked={form.one_time} disabled={saving} /><span><strong>One-time task</strong><small>Crafty deletes the task after its first successful run.</small></span></label>
+          {#if form.kind !== 'reaction'}
+            <label class="check-row"><input type="checkbox" bind:checked={form.one_time} disabled={saving} /><span><strong>One-time task</strong><small>Crafty deletes the task after its first successful run.</small></span></label>
+          {/if}
         </div>
 
         {#if formError}<div class="form-error" role="alert"><AlertTriangle size={13} /><span>{formError}</span></div>{/if}

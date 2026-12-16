@@ -14,11 +14,17 @@ executor = ThreadPoolExecutor(max_workers=4)
 
 
 class BaseApiHandler(BaseHandler):
-    # {{{ Disable XSRF protection on API routes
+    # {{{ Replace XSRF cookies with same-origin checks on API routes
     def check_xsrf_cookie(self) -> None:
-        pass
+        """Keep API/CLI clients token-based while blocking cross-site mutations."""
+        self._reject_cross_site_mutation()
 
     # }}}
+
+    def set_no_store_headers(self) -> None:
+        """Prevent browsers and proxies from caching credential responses."""
+        self.set_header("Cache-Control", "no-store")
+        self.set_header("Pragma", "no-cache")
 
     # {{{ 405 Method Not Allowed as JSON
     def _unimplemented_method(self, *_args: str, **_kwargs: str) -> None:
@@ -40,10 +46,7 @@ class BaseApiHandler(BaseHandler):
     # }}}
 
     def options(self, *_, **__):
-        """
-        Fix CORS
-        """
-        # no body
+        """Return an empty 204 response to OPTIONS without CORS headers."""
         self.set_status(204)
         self.finish()
 

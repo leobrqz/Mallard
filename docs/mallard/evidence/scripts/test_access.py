@@ -28,12 +28,12 @@ for user in access['users']:
 
 with sync_playwright() as p:
     b=p.chromium.launch(executable_path=r'C:\Program Files\Google\Chrome\Application\chrome.exe', headless=True, args=['--disable-gpu'])
-    c=b.new_context(viewport={'width':1440,'height':900}, ignore_https_errors=True); page=c.new_page(); errs=[]
+    c=b.new_context(bypass_csp=True, viewport={'width':1440,'height':900}, ignore_https_errors=True); page=c.new_page(); errs=[]
     page.on('pageerror', lambda e: errs.append(str(e)))
     page.goto(base+'/mallard/', wait_until='networkidle'); page.fill('input[name=username]','admin'); page.fill('input[name=password]',creds['password']); page.click('button[type=submit]'); page.wait_for_url('**/overview**'); page.wait_for_selector('text=Performance timeline'); time.sleep(.8)
     page.click('button[aria-label="Toggle color theme"]'); time.sleep(.3)
     page.goto(base+'/mallard/settings', wait_until='networkidle'); page.wait_for_selector('text=OpenMetrics'); time.sleep(.6)
-    page.click('button.legacy-row:has-text("Users & roles")'); page.wait_for_url('**/settings/access'); page.wait_for_selector('.user-row', timeout=8000); time.sleep(.7)
+    page.click('button.admin-row:has-text("Users & roles")'); page.wait_for_url('**/settings/access'); page.wait_for_selector('.user-row', timeout=8000); time.sleep(.7)
     txt=page.locator('.page').inner_text()
     low=txt.lower()
     check('Access page lists real users and roles', 'admin' in low and 'mallard viewer' in low and 'mallard operator' in low and 'superuser' in low, txt[:150])
@@ -86,7 +86,7 @@ with sync_playwright() as p:
     sw=page.evaluate('({sw:document.documentElement.scrollWidth, iw:window.innerWidth})'); check('mobile Access no horizontal overflow', sw['sw']<=sw['iw']+1, sw)
     page.screenshot(path='shots/102-mobile-access-dark.png')
     # viewer page gate
-    vctx=b.new_context(viewport={'width':1440,'height':900}, ignore_https_errors=True); vp=vctx.new_page(); vp.goto(base+'/mallard/login', wait_until='networkidle'); vp.fill('input[name=username]','viewer'); vp.fill('input[name=password]','ViewerPass!123'); vp.click('button[type=submit]'); vp.wait_for_url('**/overview**'); vp.goto(base+'/mallard/settings/access', wait_until='networkidle'); vp.wait_for_selector('text=Superuser access required', timeout=8000)
+    vctx=b.new_context(bypass_csp=True, viewport={'width':1440,'height':900}, ignore_https_errors=True); vp=vctx.new_page(); vp.goto(base+'/mallard/login', wait_until='networkidle'); vp.fill('input[name=username]','viewer'); vp.fill('input[name=password]','ViewerPass!123'); vp.click('button[type=submit]'); vp.wait_for_url('**/overview**'); vp.goto(base+'/mallard/settings/access', wait_until='networkidle'); vp.wait_for_selector('text=Superuser access required', timeout=8000)
     check('Non-superuser sees honest denied state on Access page', vp.locator('h2:has-text("Superuser access required")').count()==1)
     check('no page errors in access test', len(errs)==0, errs[:3])
     vctx.close(); c.close(); b.close()

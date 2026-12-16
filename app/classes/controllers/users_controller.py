@@ -339,11 +339,26 @@ class UsersController:
         )
 
     def remove_user(self, user_id):
+        from app.classes.models.crafty_permissions import UserCrafty
+        from app.classes.models.passkey import PasskeyChallenge, PasskeyData
+        from app.classes.models.totp import TOTPData, TOTPRecovery
+        from app.classes.models.users import ApiKeys
+
         for user in self.get_managed_users(user_id):
             self.update_user(user.user_id, {"manager": None})
         for role in HelperUsers.get_managed_roles(user_id):
             HelperRoles.update_role(role.role_id, {"manager": None})
-        return self.users_helper.remove_user(user_id)
+        # Remove every credential and permission row owned by the account so a
+        # later account that reuses the numeric id can never inherit orphaned
+        # passkeys, API keys, TOTP methods, recovery codes or permissions.
+        with self.users_helper.database.atomic():
+            ApiKeys.delete().where(ApiKeys.user_id == user_id).execute()
+            PasskeyData.delete().where(PasskeyData.user == user_id).execute()
+            PasskeyChallenge.delete().where(PasskeyChallenge.user == user_id).execute()
+            TOTPData.delete().where(TOTPData.user == user_id).execute()
+            TOTPRecovery.delete().where(TOTPRecovery.user == user_id).execute()
+            UserCrafty.delete().where(UserCrafty.user_id == user_id).execute()
+            return self.users_helper.remove_user(user_id)
 
     @staticmethod
     def user_id_exists(user_id):

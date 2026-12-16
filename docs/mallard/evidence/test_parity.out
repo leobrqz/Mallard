@@ -1,11 +1,13 @@
-PASS Players page lists both real online players :: ['Steve', 'Alex']
+PASS Players page lists both real online players :: ['Alex', 'Steve']
 PASS Players page marks real operator Alex from ops.json
 PASS Players page reads real empty banned list
 PASS Op confirmation names target and player
-PASS Op command updates ops.json and UI :: S
-Steve
+PASS Op command updates ops.json and UI :: Steve
 Online
 OPERATOR
+Session 2m 46s Â· started 00:37:53
+Â· Recorded 7m 10s
+Profile
 Deop
 Kick
 Ban
@@ -15,7 +17,7 @@ PASS Ban command adds Steve to banned-players.json list :: PLAYER	REASON	BANNED	
 
 S
 Steve
-	Griefing test	2026-12-15 12:00:33
+	Griefing test	2026-12-16 00:40:41
 by Server
 	
 Unban
@@ -23,7 +25,7 @@ PASS Ban reason and source shown from banned-players.json :: PLAYER	REASON	BANNE
 
 S
 Steve
-	Griefing test	2026-12-15 12:00:33
+	Griefing test	2026-12-16 00:40:41
 by Server
 	
 Unban
@@ -35,38 +37,39 @@ PASS Performance page shows real host snapshot
 PASS Performance range switch updates URL and stays usable
 PASS Performance shows warnings/errors section with honest scope
 PASS Backups page lists real Crafty policy :: Default Backup
-PASS Backups page lists real existing archives :: 2026-12-15_11-40-37.zip
+PASS Backups page lists real existing archives :: 2026-12-15_16-40-09.zip
 PASS Palette backup now is wired to Backups API :: Run backup now
 Choose the backup policy and confirm the target server
 Survival
 Mallard
 PASS Palette backup now opens policy confirmation :: Run Default Backup?
 
-Target · Survival
+Target Â· Survival
 
 Crafty will archive the server directory now using this backup policy.
 
-Policy ·
+Policy Â·
 PASS Backup run shows progress banner
 PASS Real Crafty backup archive appears in table :: ARCHIVE	SIZE	CREATED	ACTIONS
-2026-12-15_12-00-45.zip	181.6MB	15 de dez., 12:00:47 LATEST just now	
+2026-12-16_00-40-53.zip	215.6MB	16 Dec, 00:40:54 LATEST just now	
 Download 
 Restore
-2026-12-15_11-40-37.zip	236.7MB	15 de dez., 11:40:37 20m ago	
-D
-PASS Archive filename is a timestamped zip :: 2026-12-15_12-00-45.zip
-PASS Archive downloads through Crafty backup route :: (200, 196046520)
+2026-12-15_16-40-09.zip	274.4MB	15 Dec, 16:40:15 8h ago	
+Download 
+
+PASS Archive filename is a timestamped zip :: 2026-12-16_00-40-53.zip
+PASS Archive downloads through Crafty backup route :: (200, 235445981)
 PASS Overview latest backup reflects real archive :: Latest backup
-2026-12-15_12-00-45.zip
-Default Backup · 187.2MB · 15 de dez., 12:00:48
+2026-12-16_00-40-53.zip
+Default Backup Â· 224.7MB Â· 16 Dec, 00:40:56
 PASS Overview no longer shows no-backup alert
 PASS Restore button enabled when server is stopped
-PASS Restore confirmation warns about replacing server directory :: Restore 2026-12-15_12-00-45.zip?
+PASS Restore confirmation warns about replacing server directory :: Restore 2026-12-16_00-40-53.zip?
 
-Target · Survival
+Target Â· Survival
 
 The server directory will be replaced with the contents of this archive. Stop any players first; 
-PASS Restore restored server files on disk (server.jar, world, eula) :: ['.crafty', 'banned-ips.json', 'banned-players.json', 'bukkit.yml', 'cache', 'commands.yml', 'config', 'crafty_managed.txt', 'eula.txt', 'help.yml', 'libraries', 'logs']
+PASS Restore restored server files on disk (server.jar, world, eula) :: ['.crafty', 'banned-ips.json', 'banned-players.json', 'bukkit.yml', 'cache', 'cli-delete-test.txt', 'commands.yml', 'config', 'crafty_managed.txt', 'eula.txt', 'help.yml', 'libraries']
 PASS Server starts successfully after restore
 PASS no page errors during parity test
 PASS viewer players read: online visible, banned hidden by permission :: (200, [], False)

@@ -13,23 +13,24 @@ PASS Create cron command task via UI :: Mallard console notice
 Custom command
 Enabled
 say schedule-ui-1797349999
-·
+Â·
 Cron */5 * * * *
-·
-Next 12/15/2026, 13:10:00
+Â·
+Next 12/16/2026, 01:30:00
 Run now
 Edit
+Add reaction
 Delete
-PASS Created task persisted with next run and audit :: {'id': 1, 'name': 'Mallard console notice', 'action': 'command', 'command': 'say schedule-ui-1797349999', 'action_id': None, 'interval': 1, 'interval_type': '', 'start_time': '04:00', 'cron_string': '*/5 * * * *', 'one_time': False, 'enabled': True, 'next_run': '12/15/2026, 13:10:00', 'delay': 0, 'parent': None, 'can_edit': True}
+PASS Created task persisted with next run and audit :: {'id': 1, 'name': 'Mallard console notice', 'action': 'command', 'command': 'say schedule-ui-1797349999', 'action_id': None, 'interval': 1, 'interval_type': '', 'start_time': '04:00', 'cron_string': '*/5 * * * *', 'one_time': False, 'enabled': True, 'next_run': '12/16/2026, 01:30:00', 'delay': 0, 'parent': None, 'is_reaction': False, 'can_edit': True}
 PASS Run now confirmation names task target and action :: Run Mallard console notice now?
 
-Target · Survival
+Target Â· Survival
 
 Crafty queues this task immediately outside its schedule. The same action executes as when the sch
 PASS Run now queues task through Crafty and executes command
 PASS Toggle disables task and updates UI
 PASS Disabled task persisted
-PASS Edit task updates interval, start time and enabled state :: {'id': 1, 'name': 'Mallard console notice edited', 'action': 'command', 'command': 'say schedule-ui-1797349999', 'action_id': None, 'interval': 2, 'interval_type': 'hours', 'start_time': '05:15', 'cron_string': '', 'one_time': False, 'enabled': True, 'next_run': '12/15/2026, 15:09:37', 'delay': 0, 'parent': None, 'can_edit': True}
+PASS Edit task updates interval, start time and enabled state :: {'id': 1, 'name': 'Mallard console notice edited', 'action': 'command', 'command': 'say schedule-ui-1797349999', 'action_id': None, 'interval': 2, 'interval_type': 'hours', 'start_time': '05:15', 'cron_string': '', 'one_time': False, 'enabled': True, 'next_run': '12/16/2026, 03:25:16', 'delay': 0, 'parent': None, 'is_reaction': False, 'can_edit': True}
 PASS New backup task form exposes real policy list
 PASS mobile Schedules no page horizontal overflow :: {'sw': 390, 'iw': 390}
 PASS Delete schedule asks confirmation

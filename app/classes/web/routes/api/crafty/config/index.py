@@ -415,11 +415,11 @@ class ApiCraftyCustomizeIndexHandler(BaseApiHandler):
         if not self.reject_traversal(
             os.path.join(
                 self.controller.project_root,
-                "app/frontend/static/assets/images/auth/",
+                "app/frontend/static/personalization/auth/",
             ),
             os.path.join(
                 self.controller.project_root,
-                f"app/frontend/static/assets/images/auth/{data['photo']}",
+                f"app/frontend/static/personalization/auth/{data['photo']}",
             ),
         ):
             return None
@@ -474,13 +474,13 @@ class ApiCraftyCustomizeIndexHandler(BaseApiHandler):
                 self.controller.project_root,
                 "app",
                 "frontend",
-                "/static/assets/images/auth/",
+                "/static/personalization/auth/",
             ),
             os.path.join(
                 self.controller.project_root,
                 "app",
                 "frontend",
-                "/static/assets/images/auth/",
+                "/static/personalization/auth/",
                 data["photo"],
             ),
         ):
@@ -497,7 +497,7 @@ class ApiCraftyCustomizeIndexHandler(BaseApiHandler):
         FileHelpers.del_file(
             os.path.join(
                 self.controller.project_root,
-                f"app/frontend/static/assets/images/auth/custom/{data['photo']}",
+                f"app/frontend/static/personalization/auth/custom/{data['photo']}",
             )
         )
         current = self.controller.cached_login
@@ -554,7 +554,7 @@ class ApiCraftyEmbedIndexHandler(BaseApiHandler):
                 },
             )
 
-        folder = "app/frontend/static/assets/images/embed"
+        folder = "app/frontend/static/personalization/embed"
         if not self.reject_traversal(
             os.path.join(self.controller.project_root, folder),
             os.path.join(self.controller.project_root, folder, filename),
@@ -590,8 +590,8 @@ class ApiCraftyLogosIndexHandler(BaseApiHandler):
 
         # Reject path traversal for any non-empty filename.
         folders = {
-            "logo_full": "app/frontend/static/assets/images/logos/full",
-            "logo_square": "app/frontend/static/assets/images/logos/square",
+            "logo_full": "app/frontend/static/personalization/logos/full",
+            "logo_square": "app/frontend/static/personalization/logos/square",
         }
         for key, folder in folders.items():
             filename = data.get(key)
@@ -625,8 +625,8 @@ class ApiCraftyLogosIndexHandler(BaseApiHandler):
             return
 
         folders = {
-            "logo_full": "app/frontend/static/assets/images/logos/full",
-            "logo_square": "app/frontend/static/assets/images/logos/square",
+            "logo_full": "app/frontend/static/personalization/logos/full",
+            "logo_square": "app/frontend/static/personalization/logos/square",
         }
         current = self.controller.management.get_brand_settings()
         # Map the request key (logo_full/logo_square) to its brand column (full/square)

@@ -1,143 +1,225 @@
+<div align="center">
+
+<img src="mallard/frontend/public/favicon.svg" width="64" alt="Mallard duck mark">
+
 # Mallard
 
-Mallard is a self-hosted Minecraft server manager for one operator and a small group of friends. This repository is an independently branded derivative of **Crafty Controller 4** with a new Svelte 5 web interface served by the same Python backend on the same origin.
+**A self-hosted Minecraft server panel for one operator and a small group of friends.**
 
-> **Derivative notice.** Based on Crafty Controller **v4.11.1** (`c5c08effa959d570075f951a364216ebd658ca22`, 18 November 2026), imported from [gitlab.com/crafty-controller/crafty-4](https://gitlab.com/crafty-controller/crafty-4) on 15 December 2026. Mallard modifies and extends that work on 15 December 2026 under the GNU General Public License v3.0. See [`docs/mallard/PROVENANCE.md`](docs/mallard/PROVENANCE.md) for exact provenance, license review and modifications, and [`docs/mallard/UPSTREAM_README.md`](docs/mallard/UPSTREAM_README.md) for the preserved upstream README.
+<p>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0--only-3C9827" alt="GPL-3.0-only license"></a>
+  <img src="https://img.shields.io/badge/Windows-x64-0078D4?logo=windows&logoColor=white" alt="Windows x64">
+  <img src="https://img.shields.io/badge/Linux-x64-FCC624?logo=linux&logoColor=black" alt="Linux x64">
+  <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white" alt="Python 3.11 or later">
+  <img src="https://img.shields.io/badge/Svelte-5-FF3E00?logo=svelte&logoColor=white" alt="Svelte 5">
+  <img src="https://img.shields.io/badge/CLI-stdlib%20Python-3C9827" alt="Official stdlib Python CLI">
+</p>
 
-Crafty Controller is © its respective authors and contributors; the original project and documentation live at [craftycontrol.com](https://craftycontrol.com) and [gitlab.com/crafty-controller/crafty-4](https://gitlab.com/crafty-controller/crafty-4). Mallard's duck mark, interface, local command catalogue and bridge boundary are original to this derivative. Legacy Crafty pages, assets and branding remain in place solely to keep the original administration workflows accessible.
+<p>
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#what-you-get">Features</a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#optional-paper-bridge-plugin">Paper Bridge</a> ·
+  <a href="#mallard-cli">CLI</a> ·
+  <a href="#windows-tray">Tray</a> ·
+  <a href="#performance-and-verification">Verification</a> ·
+  <a href="cli/README.md">CLI docs</a> ·
+  <a href="docs/mallard/BRIDGE.md">Bridge protocol</a>
+</p>
 
-## What works in this build (Item 107, first vertical slice)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/mallard/evidence/screenshots/hero-overview-dark.png">
+  <img src="docs/mallard/evidence/screenshots/hero-overview-light.png" width="100%" alt="Mallard server overview showing live players, TPS and MSPT, performance timeline, console and host snapshot">
+</picture>
 
-Mallard is served at **`/mallard/`** by the Crafty Python backend (Tornado) on the same HTTPS origin as the preserved legacy panel. The compiled frontend is plain static HTML/CSS/JS; Node.js is only needed to build it.
+</div>
 
-- **Sign-in and server isolation** — Mallard uses Crafty's session cookie and `/api/v2/auth/login/`. Every new `/api/v3/mallard/*` route and `/ws/mallard` checks access and per-server permissions on the server: `Commands`, `Terminal`, `Logs`, `Backup`, `Files`, `Config`, `Players`, `Schedule`. Roles are enforced by the backend, not just hidden in the UI.
-- **Overview** — reachability, online players and real names from the live Crafty ping sample, process CPU/memory, host snapshot, latest recorded backup state, active alerts derived from real state, real Crafty time-series samples in an aligned ECharts timeline (`15m`, `1h`, `6h`, `24h`), recent console lines, and honest offline/empty states. TPS/MSPT are explicitly shown as **Not reported** because Crafty's ping does not provide them; no value is invented.
-- **Console** — live WebSocket log stream with reconnect/backoff and resync, bounded history (1000 lines client, bounded server tail), windowed rendering (only visible rows), local search, severity filters, pause/jump-to-latest, copy, and disabled submission while the server is offline or the live stream is disconnected.
-- **Contextual local command completion** — VS Code-like dropdown with syntax, summary, active argument and origin (`Vanilla`, `Paper`, `local`, selector). Supports `ga` → `gamemode`/`gamerule`/`defaultgamemode`, `gamemode ` → modes, `gamemode creative ` → real online players + selectors, `whitelist add Al` → matching player, namespaced commands, quoted arguments and replacement of only the current token. Arrow keys move, **Tab** accepts, **Escape** dismisses, **Enter** accepts a selected suggestion without sending, and **Ctrl/Cmd+Enter** or the **Send** button is the explicit submit. With the dropdown closed, ↑/↓ navigate bounded in-memory history; sensitive command names are kept out of completion/history storage. Unknown/plugin commands stay freely typable and are never executed to discover suggestions.
-- **Players** — real online list from Crafty's live ping, operator badges from `ops.json`, banned list from `banned-players.json`, and authorized moderation (Op/Deop, Kick/Ban with reason, Unban) through `/api/v3/mallard/servers/{id}/players/action`; requires both `Players` and `Commands` permissions and a running server. Real join/leave lines from the Paper log are retained in Mallard's separate bounded metrics store to power player profiles: recorded playtime, current session start/elapsed, recent individual session history (active/closed, log/inferred end), 30-day activity heatmap, last/first seen, operators/bans, and skin avatars loaded browser-side from external mc-heads.net with initials fallback. Playtime/activity cover only observed sessions since tracking began; per-player ping is shown from live Paper telemetry when the optional Mallard Bridge plugin is connected, otherwise honestly shown as not reported by Crafty's ping sample.
-- **Retention & alerts** — `/mallard/settings/alerts` (superuser): a background collector writes bounded host/server samples to a separate SQLite store (`app/config/db/mallard_metrics.sqlite`, default 30-day retention, row caps/pruning, manual *Collect sample now*), exposing custom/15m/1h/6h/24h/7d/30d history; when the Mallard Bridge plugin is live it also stores real TPS/MSPT samples alongside CPU/memory/players. Configurable alert rules cover game unavailable, high process CPU/memory, low disk free space and slow ticks (using live Paper MSPT telemetry; honest waiting without fabricating values when the bridge is unavailable), with minimum durations, notice cooldowns, recovery messages and firing/resolved events. Optional write-only Discord webhook notifications (masked in API/UI, test endpoint) and active alert cards on Overview are audit-logged; secrets never appear in API responses, HTML or logs. The alert test suite uses a local stub webhook; a separate live test fires/resolves `slow_ticks` and checks persisted TPS/MSPT history against real Paper telemetry.
-- **Performance** — real aligned ECharts timeline of process CPU %, process memory % and players across `15m/1h/6h/24h`, retained-history chart from Mallard's separate bounded store across `15m/1h/6h/24h/7d/30d` (downsampled buckets, gaps not zero), current metrics, separate host snapshot, recent warnings/errors with an explicit scope note, a real **spark profiler diagnostics** card (detects Paper's bundled or plugin spark from logs/files honestly, runs a confirmation-gated profiling session with selectable timeout 30–120s and external-upload warning, shows live running progress from real spark log markers, rejects concurrent sessions and unauthorized starts, and retains bounded report links discovered from spark's own log output), and a live **Paper telemetry** card when the optional Mallard Bridge plugin is connected: real TPS 1m/5m/15m, MSPT, JVM heap/uptime, garbage collectors, per-world players/entities/loaded chunks and online-player ping (also shown on Overview TPS/MSPT metric and Players profiles). Without the optional telemetry bridge, TPS/MSPT, GC, entities and chunks stay honestly marked as not reported/collected rather than invented.
-- **Backups** — real Crafty policies/archives, run a backup now (with confirmation and live progress), download archives through Crafty's preserved route, and restore only when the server is stopped (strong confirmation; restores the server directory). Overview's latest backup now reflects the real newest archive.
-- **Backup policy CRUD** — Backups page can create policies (name, Zip archive or Snapshot vault type, retention count, compression, stop-during-backup flag, before/after single-line commands, safe server-relative excluded directories), edit existing policies, and delete non-default policies with confirmation through Mallard endpoints/Crafty's validated backup API; the default policy cannot be deleted, linked schedules are removed with a deleted policy, archive files stay on disk, and all changes are audited.
-- **Files** — safe server-directory browser and UTF-8 text editor (up to 512 KB) with breadcrumb navigation, create file/folder, rename, delete, upload (up to 25 MB in this stage), unsaved-change guards, Ctrl/Cmd+S save, traversal rejection and Files-permission checks. Binary/large files stay visible in the browser and can be renamed/deleted but not edited as text.
-- **Host** — real machine-wide CPU, memory, server-drive free space, disk I/O, network I/O and uptime via psutil/stdlib, kept separate from the Java process, with live client-side CPU sparkline samples and Crafty's preserved host sample. Mobile/light/dark supported.
-- **Worlds & plugins** — `/mallard/servers/{id}/plugins`: installed `plugins/*.jar` inspected from real `plugin.yml`/`paper-plugin.yml` metadata (name, version, authors, api-version, compatibility against the recorded server game version, size, SHA-512, invalid-jar diagnostics), real world folders containing `level.dat` with kind/default/size/file/modified metadata, live Modrinth plugin search and compatible version listing for the server's Minecraft version, confirmation-gated install from the official Modrinth CDN with SHA-512/size verification, free-space check and recoverable jar backup, opt-in Modrinth update check, backup-and-remove, and one-click rollback of install/remove snapshots (bounded under `plugins/.mallard-plugin-backups`). All mutating actions require Config permission, a stopped server, and audit logging; viewers get read-only data. Modrinth is an external service; no plugin code is executed by Mallard and installation never auto-updates.
-- **Schedules** — real Crafty scheduled tasks: list, create/edit (start, restart, stop, backup policy or custom single-line command; simple minute/hour/day intervals or 5-field cron; enabled/one-time), enable/disable, run-now with confirmation and delete; reaction/chain tasks remain visible and link to the preserved Crafty page. Validated against croniter and Crafty's scheduler with audit logs.
-- **Plan player analytics** — optional Plan (Player Analytics) integration served by Plan's local API through the backend (loopback-only URL from Plan config or `MALLARD_PLAN_URL`, optional backend-only `MALLARD_PLAN_TOKEN`): Players page shows native Plan historical statistics (playtime, sessions, last seen, registration, activity index, geolocation) and recent Plan sessions (start/duration/world/server/deaths) with join IPs excluded; missing/unreachable Plan is reported honestly and never faked. Settings integrations probes Plan live and shows connected/unavailable reasons.
-- **Settings & integrations** — `/mallard/settings`: appearance switcher, account/session details, per-server permission matrix (Allowed/Denied), preserved OpenMetrics endpoint paths with copy buttons, Mallard Bridge status, real spark profiler integration status, live Plan connection status and detected plugin jars, plus links to preserved Users/Roles/Audit administration and self-service Security. Superusers also get a **Support & diagnostics** action that builds a bounded `.zip` (Crafty logs, readable server log tails, runtime summary, thread names; 4 MB/file and 35 MB archive caps, no config/token secrets) directly through the backend with audit logging and no upstream wait timer.
-- **Config** — `/mallard/servers/{id}/config`: core server identity/launch/network/lifecycle settings (name, executable, execution command, log path, stop command, monitor host/port, autostart/delay, crash detection, status visibility, player counting, update watcher, shutdown timeout, log retention), dirty-state banner/reset/save through Crafty's validated `/api/v2/servers/{id}` PATCH with Config permission; links to the Mallard Update center and advanced ping presets stay linked to the preserved page.
-- **Update center** — `/mallard/servers/{id}/update`: real executable update state from Crafty's update manager (current executable, masked source URL, update availability, next watcher check, updating state, backup-policy readiness), update watcher toggle, conforming big-bucket catalogue selection (category/server software/version, e.g. Paper 1.21.4), superuser-only custom HTTPS update URL with validation/masking, and a confirmation-gated Apply action that queues Crafty's preserved `update_executable` workflow (pre-update backup, safe stop, HTTPS download, restart, audit log). All reads/mutations require Config permission; the legacy Update Center stays linked for type-specific workflows.
-- **Windows tray** — `tray/`: native Rust notification-area entry point (isolated Windows code in `platform_windows.rs`) that shows panel health and game health separately, supports Open Mallard, Server status…, Recent alerts… (derived honestly from real snapshot/observed transitions; no fake alerts feed), Refresh now, and explicit Exit. Exit closes only the tray, never stops the panel or Paper, and shows a real Win32 confirmation listing running/unknown servers with real player counts (or honest unknown reasons) if any server is active or unverified. Duplicate instances are blocked by a named mutex; config lives at `%APPDATA%\Mallard\tray.json` (URL, optional API token never logged, explicit opt-in `allow_invalid_certs` for self-signed local panels with documented trade-off, poll interval). **81/81** Rust unit tests pass, clippy is clean, release build succeeds, and `--print-status` was verified against the live Crafty 4.11.1 + Paper 1.21.4 profile; interactive menu/message-box clicks still need a manual desktop pass. See [`tray/README.md`](tray/README.md).
-- **Audit log** — `/mallard/settings/audit` (superuser): real entries from Crafty's `logs/audit.log` with time, actor, target (Panel or server name), action, source IP, text search, target/actor filters, bounded progressive rendering and mobile layout; includes Mallard file/backup/schedule/access/webhook actions.
-- **Security (self-service)** — `/mallard/settings/security`: own-account API key list/create/scoped masks/superuser-only full access, one-time token issuance (`Issue token`) with copy/close warning, delete with immediate invalidation; authenticator-app TOTP enrollment via setup key/otpauth URI + 6-digit verification, single-use recovery codes shown once, recovery-code renewal, MFA method removal; passkey list/delete with WebAuthn registration when enabled in Crafty (honest disabled state otherwise). Mallard login supports password + TOTP or backup code with an optional MFA field; secrets stay in browser state only until the dialog closes and are never logged or stored by Mallard.
-- **Users & roles** — `/mallard/settings/access` (superuser): read real accounts and roles, create users with role assignments and optional superuser flag, enable/disable and delete users, create/edit/delete roles with per-server 8-bit permission matrices (Commands, Terminal, Logs, Schedule, Backup, Files, Config, Players), MFA-required flag and audit via Crafty's validated users/roles API. Passwords are never displayed or logged; non-superusers get an honest denied state and use preserved Crafty pages for delegated management.
-- **Webhooks** — `/mallard/servers/{id}/webhooks`: real Crafty webhook CRUD for Discord, Slack, Mattermost and Teams (name, provider, bot name, color, trigger events, body template, enabled toggle, delete with confirmation). Stored webhook URLs are write-only secrets: the browser only receives a masked host (`https://discord.com/…`); setting or changing a URL requires entering it, and delivery remains on Crafty's preserved engine.
-- **Lazy charts** — ECharts is split into an on-demand chunk (launched by Overview/Performance); the initial app bundle drops to ~282 KB JS (88 KB gzip).
-- **Command palette** — Ctrl+K (Cmd+K on macOS) or the header search button opens the palette. It searches pages, servers, real online players, actions and preferences, shows target server/context/shortcuts, and supports `lag 15m`, `console survival`, `player Alex`, `backup now` (real policy confirmation and run), `restart`/`stop` with a confirmation that names the target server and affected players. File management and policy editing remain honest links to the preserved Crafty pages. Every action still goes through authorized backend routes.
-- **Finished interface** — compact fixed Linear-inspired layout, Inter and JetBrains Mono bundled locally, original duck mark, graphite/emerald palette, Lucide icons, first-class light/dark themes persisted per browser, responsive navigation and console (tested at 390×844), reduced-motion support and visible keyboard focus. Legacy Crafty navigation remains available from the sidebar (`Files`, `Schedules`, `Crafty panel`).
-- **Paper bridge boundary + enhanced mode client + real plugin** — `app/classes/mallard/bridge.py` implements the optional loopback HTTP client for the Mallard Bridge plugin with token kept backend-side, short timeouts, health cache and sequenced non-blocking fallback; `docs/mallard/BRIDGE.md` records the protocol. The optional Paper plugin source lives in `mallard/bridge-plugin/` (Gradle wrapper, Java 21, Paper API 1.21.4, GPLv3): loopback-only HTTP server on `127.0.0.1`, Bearer auth on every endpoint, read-only command catalog from real Bukkit command registrations, command-name/alias suggestions and bounded main-thread argument completions via registered `TabCompleter`s with a Brigadier fallback, and a read-only `/telemetry` snapshot (TPS/MSPT, JVM/GC, player ping, world entities/loaded chunks) sampled on the main thread with a short timeout; it never executes commands or impersonates a player. Integrations tested live on Paper 1.21.4 (98 real command labels from 199 registry entries; `gamemode c` → `creative`; `gamemode ` → `Alex`, `Steve`, `adventure`, `creative`, `spectator`, `survival`; real TPS/MSPT/JVM/GC/world/player ping telemetry) and with **33 JUnit tests** plus **17/17** completion and **17/17** telemetry live integration checks. The plugin jar is built into its ignored `build/libs/` directory and is not installed by default; with no bridge env configured (default), `NullBridgeProvider` reports Basic mode / "Paper bridge not installed" and nothing is faked.
-- **Official `mallard` CLI for operators and AI agents (`cli/`)** — an installable, dependency-free Python CLI (single `mallard` executable on Windows/Linux) over the same authenticated backend API and scoped permissions, never bypassing auth/roles/audit/confirmation rules. Profiles/contexts, stored/env/credential-helper tokens, `--json` versioned envelope, `--jsonl` item/log/end streams, `--format table|plain`, deterministic exit codes, non-TTY-safe confirmations, `--yes`, `--dry-run`, secret redaction (including write-only webhook/Discord URLs and one-time API-key/TOTP views), and `commands`/`schema`/`--help` discovery. Complete groups cover auth/profiles/config/panel/OpenMetrics, servers (list/status/inspect/builds/create download+import+Bedrock/Hytale/SteamCMD/custom/configure/update-center/lifecycle/clone/EULA/delete safeguards/history/wait), diagnostics (host, performance, retained history, telemetry, Plan, spark, alerts, audit, logs, correlation, redacted report export, support zip), console (logs/tail/follow/search/suggest/validate/execute/history), players (online/profiles/sessions/playtime/activity/skins/Plan/ping/moderation/whitelist/IP bans), files, backups (policies/run+wait/download/delete/restore/verify), schedules (interval/cron/toggle/run/delete/reactions), worlds/plugins (Modrinth search/versions/updates/install/remove/rollback), security (API keys/TOTP/passkeys/users/roles/masks), webhooks, settings/alerts, and built-in read-only/guided playbooks. **19/19** contract tests pass on Windows and Linux; **371/371** live E2E checks pass on Windows with the installed executable and **370/370** live E2E checks pass with a Linux CLI client against the same real disposable backend, plus a Linux live smoke test. See [`cli/README.md`](cli/README.md) and [`docs/mallard/TEST-REPORT.md`](docs/mallard/TEST-REPORT.md).
-- **Preserved OpenMetrics** — Crafty's authenticated `/metrics/`, `/metrics/host/` and `/metrics/servers/{serverID}/` endpoints remain untouched and were verified against the running test instance (see test report).
+Mallard is a complete, browser-based operations panel for Minecraft servers. Check whether friends can join, investigate lag, read the console, run a command, manage players, restore a backup, install a plugin or create a new server from one tab. The panel runs on the same Python process as the Crafty 4 backend it is built on, serves its own compiled Svelte 5 interface from the same origin, and keeps working while the browser is closed. No Docker, Grafana, Prometheus server or external monitoring stack is required.
 
-The approved product specification is [`MALLARD.md`](MALLARD.md); the function inventory and next-stage gaps are in [`docs/mallard/INVENTORY.md`](docs/mallard/INVENTORY.md).
+## Quick start
 
-## Quick start (local, no Docker)
+### Requirements
 
-Tested on Windows 11 with Python 3.14.5, Node 24.16 (build only) and Java 21 for a disposable Paper 1.21.4 server. Crafty itself supports Python 3.9+.
+- Python **3.11+** and a compatible Java runtime for the Minecraft server itself
+- Node.js **20+** only when building the web interface from source
+- Windows x64 or Linux x64 (the optional tray companion is Windows-only)
 
-### 1. Build the frontend (Node is build-time only)
+### From source
 
-```powershell
-Set-Location mallard\frontend
+```bash
+# 1. Build the Svelte interface into app/frontend/static/mallard/
+cd mallard/frontend
 npm ci
-npm run check
 npm run build
+cd ../..
+
+# 2. Create a virtual environment and install backend requirements
+python -m venv .venv
+# Windows: .venv\Scripts\python.exe    Linux: .venv/bin/python
+.venv/Scripts/python.exe -m pip install -r requirements.txt
+
+# 3. Start Mallard in the foreground (daemon flag keeps logs in the terminal)
+.venv/Scripts/python.exe main.py -d
 ```
 
-`npm run build` writes the compiled SPA into `app/frontend/static/mallard/` (ignored by Git). The Python backend serves it directly; no Node process runs in production.
+Open **`https://127.0.0.1:8443/mallard/`**. The first run creates `app/config/default-creds.txt` with the generated `admin` password. The certificate is self-signed for local use; your browser will ask you to trust it once.
 
-### 2. Run Mallard in a disposable profile
+On Linux use `.venv/bin/python` and the same commands. Use a separate writable working copy for each profile if you want to keep production and test servers isolated.
 
-Crafty treats its working directory as the runtime root and writes `app/config/`, `logs/`, `servers/`, `backups/` and `temp/` there. To keep runtime data and secrets out of the source checkout, run from a throwaway copy and use a separate virtual environment:
+### Official CLI
 
-```powershell
-$repo = "C:\Users\Conta\OneDrive\Documentos\Projetos\Mallard"
-$profile = Join-Path $env:TEMP "mallard-profile"
-$venv = Join-Path $env:TEMP "mallard-venv"
-
-New-Item -ItemType Directory -Force $profile | Out-Null
-Copy-Item "$repo\*" $profile -Recurse -Force -Exclude ".git", "node_modules"
-py -m venv $venv
-& "$venv\Scripts\python.exe" -m pip install -r "$profile\requirements.txt"
-
-Set-Location $profile
-& "$venv\Scripts\python.exe" main.py -d
-```
-
-Open **`https://127.0.0.1:8443/mallard/`** (the local backend uses a self-signed certificate). On a fresh profile Crafty creates the initial `admin` account and writes its generated password to `$profile\app\config\default-creds.txt`; sign in with that password in Mallard's own sign-in screen. The legacy Crafty sign-in remains at `/login` and the legacy panel at `/panel/dashboard`.
-
-To use a different panel port, edit `https_port` in `$profile\app\config\config.json` before starting (e.g. `8543`) and open the matching URL. Do not expose the management port publicly; the reference deployment keeps it private.
-
-### 3. Create a local test game server (disposable only)
-
-Create a Minecraft Java server in Crafty (legacy wizard or API) or import a small Paper jar. For the recorded test run we used **Paper 1.21.4 build 232** (`sha256 5ee4f542f628a14c644410b08c94ea42e772ef4d29fe92973636b6813d4eaffc`) in a throwaway offline-mode profile, with the Minecraft EULA explicitly accepted by the operator **for that disposable server only** (`eula=true` written manually in its server folder). Mallard does **not** add EULA auto-acceptance; Crafty's normal operator-driven flow is preserved and no EULA is accepted on anyone else's behalf.
-
-When the server is running, its real log lines and ping sample appear in Mallard. No demo fixtures, fake players or fallback production data are shipped: a server with no players shows an honest empty state, and an offline server shows offline/unavailable states.
-
-### 4. Install and use the `mallard` CLI
-
-```powershell
-py -m pip install "$repo\cli"
+```bash
+python -m pip install ./cli
 mallard --version
 mallard config profile create local --url https://127.0.0.1:8443 --no-tls-verify --use
-# pipe the admin password via stdin (never put credentials in argv)
-mallard auth login --username admin --password-stdin
-mallard servers status --server Survival --json
-mallard commands --json
-mallard schema servers.create
+printf '%s\n' "$PASSWORD" | mallard auth login --username admin --password-stdin
+mallard servers list --json
 ```
 
-The CLI has no runtime dependencies beyond Python 3.9+ stdlib. Use `--json`/`--jsonl` for agents, `--dry-run` to preview mutations, and `--yes` for non-interactive confirmation. Full documentation is in [`cli/README.md`](cli/README.md).
+The CLI is dependency-free Python (standard library only) and talks only to the same authenticated backend and permission model as the web interface. See [`cli/README.md`](cli/README.md) for the full command reference, JSON/JSONL contracts, exit codes, dry runs, confirmations and agent playbooks.
 
-## Verification
+### Release archives
 
-Evidence, screenshots, test scripts and raw outputs are in [`docs/mallard/evidence/`](docs/mallard/evidence/) and summarized in [`docs/mallard/TEST-REPORT.md`](docs/mallard/TEST-REPORT.md).
+`scripts/package_release.py` builds a complete corresponding source archive and a portable Windows bundle. Every archive includes a `RELEASE-MANIFEST.json` with SHA-256 digests for every member. `scripts/verify_release.py` verifies the manifests on a clean system, installs from the archives into a fresh virtual environment, runs the unit suite and exercises a clean first-run backend and CLI.
+
+```bash
+python scripts/package_release.py
+python scripts/verify_release.py
+```
+
+## What you get
+
+| Area | What Mallard gives you |
+| --- | --- |
+| **Servers** | Dedicated `/mallard/servers` page with a live card for every server: status, players, TPS/MSPT, active alerts, latest backup and permissions. One click opens that server's overview or console. |
+| **Create server** | Native creation wizard for Minecraft Java (download from the cached build catalogue or import a `.zip`), Bedrock, Hytale, SteamCMD and fully custom processes. Supports chunked browser uploads, EULA acknowledgement, ports, memory, autostart and optional role assignment. |
+| **Overview** | Reachability, online players, live TPS/MSPT when the bridge is active, memory/CPU, aligned performance timeline, recent console output, active alerts, host snapshot and latest backup status. |
+| **Console** | Live log stream with reconnect handling, search, severity filters, pause/copy, command history and VS Code-style contextual completion. Basic mode ships a local version-aware command index; an optional Paper bridge adds live plugin commands, argument completers and real telemetry. |
+| **Performance & Host** | Retained history charts for process, Paper ticks (TPS 1m/5m/15m and MSPT), world entities/chunks and JVM heap/GC, with custom ranges, alert markers, click-to-correlate panels and host CPU/memory/disk/network history. |
+| **Players** | Real online players, ops/bans moderation, Playtime and session history from log joins/leaves, 30-day activity, optional Plan analytics and per-player Paper ping, plus native whitelist and IP-ban management. |
+| **Worlds & plugins** | Plugin metadata/compatibility from real jars, Modrinth search, version install with SHA-512 verification and jar backups, update checks, rollback, plus world backup, rename and backup-before-delete. |
+| **Operations** | Backups (policies, archives, download, restore), file manager, schedules with cron/interval and native reaction tasks, config, update center with backup-before-apply for every server type, webhooks, audit log and Discord alert notifications. |
+| **Access & security** | Superuser and delegated user/role management, per-server permission masks, password change, WebAuthn passkey registration/sign-in with discoverable credentials, TOTP MFA with recovery codes, scoped API keys, hardened session cookies, CSRF protection, CSP and passkey login rate limiting. |
+| **Panel configuration** | Native settings for base URL, update catalogue, passkey RP name/enablement, login throttling, privacy, log bounds, retention and monitoring defaults. |
+| **Health & alerts** | Bounded local SQLite metric retention with host and per-server history, six alert rules (server unavailable, high CPU, high memory, low disk, low TPS, slow ticks), durations, cooldowns, recovery messages and optional Discord delivery. |
+| **Automation** | Complete `mallard` CLI for operators and AI agents, and a native Windows tray companion (`mallard-tray.exe`) for panel/game health, alerts and guarded exit. |
+
+## Screenshots
+
+| Servers overview | Create server |
+| --- | --- |
+| ![Servers overview](docs/mallard/evidence/screenshots/servers-overview-dark.png) | ![Create server](docs/mallard/evidence/screenshots/create-server-dark.png) |
+
+| Performance and event correlation | Host retained history |
+| --- | --- |
+| ![Performance correlation](docs/mallard/evidence/screenshots/performance-correlation-dark.png) | ![Host history](docs/mallard/evidence/screenshots/host-history-dark.png) |
+
+| Panel configuration | Players whitelist and IP bans |
+| --- | --- |
+| ![Panel configuration](docs/mallard/evidence/screenshots/panel-configuration-dark.png) | ![Players whitelist and IP bans](docs/mallard/evidence/screenshots/233-players-whitelist-ipbans-dark.png) |
+
+| Worlds and plugins | Reaction schedules |
+| --- | --- |
+| ![Worlds and plugin actions](docs/mallard/evidence/screenshots/235-plugins-worlds-actions-dark.png) | ![Reaction task modal](docs/mallard/evidence/screenshots/234-schedules-reaction-modal-dark.png) |
+
+| Passkey sign-in | Security and passkeys |
+| --- | --- |
+| ![Sign-in with passkey](docs/mallard/evidence/screenshots/login-passkey-dark.png) | ![Registered passkey](docs/mallard/evidence/screenshots/240-security-passkey-registered-dark.png) |
+
+More screenshots, including light theme, mobile layouts and additional server pages, live in [`docs/mallard/evidence/screenshots/`](docs/mallard/evidence/screenshots/).
+
+## Optional Paper Bridge plugin
+
+Mallard works out of the box in **Basic mode**. Installing the optional original Paper 1.21.4 companion plugin from [`mallard/bridge-plugin/`](mallard/bridge-plugin/) enables **Enhanced mode**:
+
+- loopback-only, Bearer-authenticated read-only HTTP endpoint (`/health`, `/catalog`, `/suggest`, `/telemetry`)
+- real plugin commands, aliases and Brigadier/TabCompleter argument suggestions in the console
+- live Paper telemetry: TPS 1m/5m/15m, MSPT, JVM heap/GC, per-player ping and per-world entity/chunk counts
+- retained telemetry samples and `low_tps` / `slow_ticks` alert evaluation
+
+Configure a token in the plugin's `config.yml`, install the jar into Paper's `plugins/` folder, and start the backend with matching environment variables:
+
+```bash
+MALLARD_BRIDGE_URL=http://127.0.0.1:8765 \
+MALLARD_BRIDGE_TOKEN=your-token \
+python main.py -d
+```
+
+The token never reaches the browser. Without the bridge, Mallard honestly reports telemetry as unavailable instead of showing fabricated zeros. The full protocol is in [`docs/mallard/BRIDGE.md`](docs/mallard/BRIDGE.md).
+
+## Mallard CLI
+
+The official CLI lives in [`cli/`](cli) and installs a single `mallard` executable on Windows and Linux. It covers every management surface through the same authenticated API and scoped permissions:
+
+- **Discovery & contracts:** `commands --json`, `schema`, `--help`, stable JSON envelopes, JSONL streams, table/plain output, deterministic exit codes, `--dry-run`, confirmations and secret redaction
+- **Servers:** create/import (Java, Bedrock, Hytale, SteamCMD, custom), configure, update center, lifecycle, clone, EULA, delete safeguards, history, wait
+- **Diagnostics:** host/process metrics, retained history, telemetry, Plan, spark, alerts, audit, log search, correlation, support archives and redacted reports
+- **Console & players:** logs, follow, search, suggest, validate, execute, history; online/profiles/sessions/playtime/activity/skins/moderation/whitelist/IP bans
+- **Operations:** files, backups, schedules (including reactions), worlds (`list`, `backup`, `rename`, `delete`), plugins (Modrinth install/update/remove/rollback), security (API keys/TOTP/passkeys/users/roles), webhooks, settings and built-in agent playbooks
+
+Latest verification: **19/19** CLI unit contracts and **370/370** live end-to-end checks against a real Paper profile. See [`cli/README.md`](cli/README.md) and [`docs/mallard/TEST-REPORT.md`](docs/mallard/TEST-REPORT.md).
+
+## Windows tray
+
+The native tray companion is a small Rust/Win32 application in [`tray/`](tray) (GPL-3.0-only). It reports **panel health** and **game health** separately, opens Mallard in the default browser, shows request-time server status and locally observed alerts, prevents duplicate instances, and guards Exit with a real Windows confirmation dialog listing affected servers and live player counts. Configuration lives at `%APPDATA%\Mallard\tray.json`; API tokens are read from the file or environment and never printed.
 
 ```powershell
-# Frontend types/check and production build
-Set-Location mallard\frontend
-npm run check
-npm run build
-
-# Upstream Crafty backend regression suite (run inside the disposable profile copy)
-& "$venv\Scripts\python.exe" -m pytest -q
-
-# Mallard E2E / lifecycle / benchmark scripts (Playwright for Python + Chrome)
-# See docs/mallard/evidence/scripts/*.py and docs/mallard/TEST-REPORT.md
+# Build once (Rust + MSVC on Windows)
+cd tray
+cargo test
+cargo build --release
+.\target\release\mallard-tray.exe --print-status
 ```
 
-Recorded results: frontend type check **0 errors**, production build succeeded; upstream pytest **207 passed**; CLI contract suite **19/19** on Windows and Linux, CLI live end-to-end **371/371** on Windows against the real disposable profile (plus Linux live smoke test); core Playwright suite **84/84**, lifecycle/offline/full-backend-restart/reconnect **15/15**, Players/Performance/Backups/moderation/restore parity **39/39**, Mallard Bridge protocol/timeout/permission suite **14/14** against a local test double, real Paper plugin live completion integration **17/17** and live Paper telemetry integration **17/17** (plus **33/33** plugin JUnit tests), Files/Host/Settings suite **30/30**, Schedules CRUD/run/toggle suite **23/23**, Config page suite **8/8**, Update center suite **37/37**, Webhooks CRUD/secret-masking suite **24/24**, Users & roles suite **17/17**, Security/MFA/API-key suite **35/35**, backup policy CRUD suite **27/27**, Audit log suite **8/8**, spark profiler integration suite **26/26** against real Paper 1.21.4 (real 30s profiling session + uploaded report reference), retention/alerts suite **50/50** (real collector samples, pruning, rule firing/cooldown/resolution, local Discord stub delivery, active alerts on Overview and UI forms), Worlds & plugins suite **44/44** (real jar metadata/worlds, real Modrinth search/versions and LuckPerms install with verification, update check, backup/remove/rollback semantics), Players profiles/session-history suite **16/16** (real Alex/Steve bots joined/left, log-derived sessions, durations, persisted playtime/activity, UI profile/heatmap/mobile), support-log archive suite **14/14** (bounded real zip with Crafty/server logs, secret exclusion, audit entry, UI download, viewer restriction), live Plan analytics suite **13/13** (real Plan 5.9 plugin API player/session data, native Players page table, integration status, honest unavailable when stopped), live telemetry alert/history suite **9/9** (real TPS/MSPT stored in history, slow_ticks firing/resolving from live Paper MSPT); CLI evidence in `evidence/test_cli_unit.out`, `evidence/test_cli.out`, `evidence/test_cli_linux_unit.out`, `evidence/test_cli_linux_live_e2e.out`, `evidence/test_cli_linux_live.out`; Rust tray **81/81** tests + clippy clean + release build + live `--print-status` against the real profile; OpenMetrics checks recorded in `evidence/metrics.out`.
+See [`tray/README.md`](tray/README.md) for configuration and behavior details.
 
-## Layout
+## Performance and verification
+
+Performance was measured on the same disposable Windows profile with Paper 1.21.4 running, two real players connected, and the Mallard Bridge plugin active where noted. The baseline is preserved at [`docs/mallard/evidence/benchmark-baseline.json`](docs/mallard/evidence/benchmark-baseline.json); the final run is [`docs/mallard/evidence/benchmark.json`](docs/mallard/evidence/benchmark.json) and bridge phases are in [`docs/mallard/evidence/bench_bridge.json`](docs/mallard/evidence/bench_bridge.json).
+
+| Measurement | Before | After | Notes |
+| --- | ---: | ---: | --- |
+| `/api/v3/mallard/me` max latency (old cache-miss stall) | 533.77 ms | **11.33 ms** | **~47× lower worst-case latency**; the old 0.5 s synchronous CPU/process sampling and game-port ping are no longer on the request path |
+| First `/me` call after 12 s idle | — | **10.15 ms** | Previously the idle cache window triggered the blocking sample |
+| First Overview call after 12 s idle | — | **24.62 ms** | Shared background live-statistics cache keeps snapshots warm |
+| Host endpoint first call / p50 | 577 ms first call during investigation | **9.39 ms p50**, 10.17 ms p95 | The first `swap_memory` WMI call moved off-request to the background worker |
+| Overview 1h API p50 | 24.73 ms | **20.77 ms** | Legacy per-row foreign-key history conversion replaced with scalar tuple queries |
+| Console context p50 | 15.44 ms | **15.29 ms** | Preserved |
+| Console logs (200 lines) p50 | 5.42 ms | **5.10 ms** | Preserved |
+| Login → Overview usable | 788.4 ms | **498.2 ms** | **~37% faster** with lazy route chunks |
+| Initial main JS bundle | 302.0 KB | **120.5 KB** | **~2.5× smaller**; route components are code-split |
+| Initial main CSS bundle | 119.0 KB | **39.1 KB** | **~3× smaller** |
+| Autocomplete input → next paint (2 rAF) | 33.3 ms p50 | **33.3 ms p50** | At the 60 Hz two-frame floor; no regression |
+
+Bridge live phases on Paper 1.21.4 (`bench_bridge.json`): backend live suggestions **6.11 ms p50 / 6.70 ms p95**, **13.01 ms p50 / 21.59 ms p95** under console log load, context discovery **18.24 ms p50**, and Paper argument completion **~100 ms** (dominated by Paper's own `TabCompleter` execution; p50 99.9 ms). The streaming/live stats path is fast; the remaining ~100 ms argument phase is the target server's completer, measured and reported separately rather than hidden.
+
+Verification summary (full details and archived outputs in [`docs/mallard/TEST-REPORT.md`](docs/mallard/TEST-REPORT.md)):
+
+- Backend unit suite: **253 passed** (`docs/mallard/evidence/pytest_upstream.out`)
+- CLI unit contracts: **19 passed**; CLI live E2E: **370/370** (`test_cli_e2e.out`)
+- Playwright suites: core **87/87**, monitoring UI **42/42**, new native features **53/53**, passkeys virtual authenticator **16/16**, permissions live **14/14**, servers/create **19/19**, custom executable update **9/9**, bridge stub **14/14**, bridge live **17/17**, telemetry live **17/17**, monitoring bridge live **10/10**, telemetry alerts live **9/9**
+- Native tray: **81/81** Rust tests, release build, and **14/14** real Win32 interactive menu/dialog checks
+- Clean-system release verification: **42/42 passed** (`docs/mallard/evidence/release-verify.out`) — archive manifests/SHA-256, legacy/secrets exclusion, clean virtualenv install, **253** unit tests from the source archive, CLI install/discovery (including worlds actions), and a fresh portable backend smoke covering SPA, root redirect, legacy 404s, security headers/cookie, CSRF rejection, authenticated API, server options/overview and CLI login/panel settings
+
+## Repository layout
 
 | Path | Purpose |
 | --- | --- |
-| `app/classes/mallard/` | Mallard backend modules: `catalog.py` (version-aware local command index), `bridge.py` (optional Paper bridge client), `spark.py` (spark detection, log state and bounded report reference store), `monitoring.py` (bounded separate SQLite metrics history, downsample queries, alert rules/events and optional Discord delivery), `plugins.py` (real jar/world inspection, Modrinth client, verified installs and recoverable plugin backups) |
-| `mallard/bridge-plugin/` | Optional Paper 1.21.4 Mallard Bridge plugin source (Gradle wrapper, Java 21, JUnit tests, README; built jar ignored) |
-| `tray/` | Native Windows tray entry point in Rust (Win32 notification icon, single-instance mutex, health polling, alerts, guarded Exit; `target/` ignored) |
-| `app/classes/web/mallard_handlers.py` | Authenticated Mallard page, `/api/v3/mallard/*` API and `/ws/mallard` live socket |
-| `app/classes/web/tornado_handler.py` | Route registration alongside preserved Crafty handlers |
-| `cli/` | Official `mallard` CLI package (stdlib-only Python, installable `mallard` executable, tests and README) |
-| `mallard/frontend/` | Svelte 5 + TypeScript + Vite + Tailwind source (Node build-time only) |
-| `app/frontend/static/mallard/` | Generated frontend build (ignored by Git; produced by `npm run build`) |
-| `docs/mallard/` | Provenance, inventory, test report, bridge protocol and evidence |
-| `MALLARD.md` | Approved product specification (unchanged) |
-| Rest of repository | Preserved Crafty Controller 4.11.1 backend and legacy frontend |
+| `main.py` | Mallard/Crafty backend entry point |
+| `app/` | Python backend, migrations, configuration and compiled SPA output |
+| `mallard/frontend/` | Svelte 5 + TypeScript + Vite source for the Mallard interface |
+| `app/classes/mallard/` | Mallard monitoring/retention, live-stats cache, bridge client, plugins/worlds, Plan and spark helpers |
+| `mallard/bridge-plugin/` | Original optional Paper 1.21.4 Mallard Bridge plugin (Java 21, Gradle, JUnit tests) |
+| `cli/` | Official `mallard` command-line interface (Python standard library only) |
+| `tray/` | Native Windows tray companion (Rust, Win32) |
+| `tests/` | Backend unit tests (including Mallard retention, cleanup, auth and security tests) |
+| `docs/mallard/` | Provenance, inventory, test report, bridge protocol and reproducible evidence/benchmarks/screenshots |
+| `scripts/` | Release packaging and clean-system verification scripts |
 
-## License and credit
+## License and provenance
 
-Mallard is distributed under **GNU GPL v3.0** — see [`LICENSE`](LICENSE) and [`NOTICE.md`](NOTICE.md). It is based on Crafty Controller 4; credit and links to the original project are retained in the README, the in-app **About & licenses** dialog and the preserved upstream files. Third-party frontend packages (Inter and JetBrains Mono under SIL OFL, Lucide under ISC, Apache ECharts under Apache-2.0, Svelte under MIT, Tailwind under MIT) are recorded in `docs/mallard/PROVENANCE.md`.
+Mallard is distributed under the **GNU General Public License v3.0** (`GPL-3.0-only`); see [`LICENSE`](LICENSE).
 
-## Current limits (next stage of the same item)
+Mallard is an independently branded derivative of **Crafty Controller 4**. Upstream baseline: Crafty Controller **v4.11.1**, commit `c5c08effa959d570075f951a364216ebd658ca22` (18 November 2026), imported from [gitlab.com/crafty-controller/crafty-4](https://gitlab.com/crafty-controller/crafty-4) on 15 December 2026. Crafty Controller is © its respective authors and contributors; the original project and documentation live at [craftycontrol.com](https://craftycontrol.com) and [gitlab.com/crafty-controller/crafty-4](https://gitlab.com/crafty-controller/crafty-4).
 
-Mallard now covers Overview (including active backend alerts), Console (Basic + optional Enhanced mode with the real Paper Mallard Bridge plugin), Players (online/ops/bans + moderation, profiles with recorded playtime, session history and 30-day activity from real log joins/leaves, optional live Plan analytics and sessions), Performance (real timeline, retained 7d/30d history, warnings, real spark profiler sessions/report retention and live Paper telemetry), Host, Backups (run/download/restore/policy CRUD), Files, Worlds & plugins (installed jar inspection, world roster, Modrinth search/install, update checks, recoverable plugin backups/rollback), Schedules, Config, Update center, Webhooks, Settings & integrations, Retention & alerts (bounded separate SQLite history, configurable alert rules, firing/resolved events and optional Discord notifications), Security (self-service API keys, TOTP MFA/recovery codes, passkeys), Users & roles, Audit log, the optional Paper Bridge plugin, the Windows Rust tray entry point, and the complete official **`mallard` CLI** for operators and AI agents (`cli/`: auth/profiles/config, panel/OpenMetrics, full servers/diagnostics/console/players/files/backups/schedules/worlds/plugins/security/users/roles/webhooks/settings/alerts coverage, JSON/JSONL contracts, exit codes, confirmations/dry-runs, secret redaction and agent playbooks over the same authenticated backend and permissions), with OpenMetrics preserved and verified. Selective Rust decision: the native Windows tray is implemented in Rust; host sampling, log parsing and backup processing were evaluated and deliberately kept in the single Python backend (no measured reliability/startup benefit justified a second native component and build chain, and no parallel backend is introduced). The CLI specification is in [`MALLARD.md`](MALLARD.md#command-line-interface-cli--essential), usage in [`cli/README.md`](cli/README.md) and evidence in [`docs/mallard/TEST-REPORT.md`](docs/mallard/TEST-REPORT.md). The full legacy workflow parity matrix is documented in [`docs/mallard/INVENTORY.md`](docs/mallard/INVENTORY.md); less-common workflows not replaced (legacy server creation/import wizards for other types, panel configuration/password reset/announcements, world editing, passkey sign-in button) remain preserved under `/panel/*`. TPS/MSPT/GC/entities/chunks and per-player ping require the optional Mallard Bridge plugin and stay honestly unavailable without it. Windows tray menu clicks/dialogs and live passkey registration still need a manual pass; passkey list/delete/disabled state and the WebAuthn registration code path are implemented. These gaps and the preserved legacy routes are tracked in [`docs/mallard/INVENTORY.md`](docs/mallard/INVENTORY.md).
+This derivative replaces the original Crafty web panel interface with Mallard's own Svelte interface and native pages, removes the legacy Crafty templates/assets, and adds native server/monitoring/security features, the Mallard CLI, optional Paper bridge plugin, Windows tray and release tooling. The upstream copyright, warranty and license notices are preserved. See [`docs/mallard/PROVENANCE.md`](docs/mallard/PROVENANCE.md), [`NOTICE.md`](NOTICE.md), [`docs/mallard/UPSTREAM_README.md`](docs/mallard/UPSTREAM_README.md) and the in-app **About & licenses** dialog for full attribution and modification details.

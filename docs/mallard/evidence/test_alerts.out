@@ -19,49 +19,49 @@ PASS server_unavailable numeric threshold rejected 400 :: (400, '{"status":"erro
 PASS invalid history range rejected 400 :: 400
 PASS invalid custom history range rejected 400 :: 400
 PASS retention and discord settings saved :: (200, '{"status":"ok","data":{"config":{"retention_days":7,"sample_interval_seconds":30,"discord_enabled":true,"discord_webhook')
-PASS settings response masks discord URL and never returns secret URL :: http://127.0.0.1:62712/…
+PASS settings response masks discord URL and never returns secret URL :: http://127.0.0.1:61581/â€¦
 PASS alert rules patched :: (200, '{"status":"ok","data":{"config":{"retention_days":7,"sample_interval_seconds":30,"discord_enabled":true,"discord_webhook')
 PASS Discord test endpoint sends to stub webhook :: (200, '{"status":"ok","data":{"sent":true,"status_code":204}}', 1)
-PASS manual collect writes samples, fires low_disk and reports prune counters :: {'ts': 1797360636, 'samples_written': 1, 'host': {'cpu': 6.2, 'mem_percent': 56.0, 'disk_free_percent': 13.8, 'disk_free_bytes': 70533902336}, 'pruned': {'host_deleted': 0, 'server_deleted': 0, 'events_deleted': 0}, 'active': [{'key': 'host:low_disk', 'rule_id': 'low_disk', 'label': 'Low host disk space', 'server_id': None, 'since': '2026-12-15T15:50:36', 'last_notified': '2026-12-15T15:50:36', 'value': 13.8, 'message': 'Host disk free space 13.8% is at or below 99.9% (free 70533902336 bytes)', 'severity': 'warning'}]}
-PASS firing alert delivered to Discord stub :: [{'content': '[ALERT] Host disk free space 13.8% is at or below 99.9% (free 70533935104 bytes)'}]
+PASS manual collect writes samples, fires low_disk and reports prune counters :: {'ts': 1797392387, 'samples_written': 1, 'host': {'cpu': 11.1, 'mem_percent': 57.5, 'disk_free_percent': 13.8, 'disk_free_bytes': 70377693184}, 'pruned': {'host_deleted': 0, 'server_deleted': 0, 'events_deleted': 0, 'player_sessions_deleted': 0}, 'active': [{'key': 'host:low_disk', 'rule_id': 'low_disk', 'label': 'Low host disk space', 'server_id': None, 'since': '2026-12-16T00:39:47', 'last_notified': '2026-12-16T00:39:47', 'value': 13.8, 'message': 'Host disk free space 13.8% is at or below 99.9% (free 70377693184 bytes)', 'severity': 'warning'}]}
+PASS firing alert delivered to Discord stub :: [{'content': '[ALERT] Host disk free space 13.8% is at or below 99.9% (free 70377693184 bytes)'}]
 PASS old sample physically pruned from metrics DB
-PASS alerts API shows active low_disk and firing event with Discord sent :: [{'id': 9, 'time': '2026-12-15T15:50:36', 'server_id': None, 'rule_id': 'low_disk', 'kind': 'firing', 'severity': 'warning', 'message': 'Host disk free space 13.8% is at or below 99.9% (free 70533935104 bytes)', 'value': 13.8, 'discord_status': 'sent'}]
-PASS cooldown elapsed emits reminder event :: Host disk free space 13.8% is at or below 99.9% (free 70533935104 bytes) (reminder; still active after 1s notice cooldown)
-PASS retained history returns downsample points with fields :: [{'t': '2026-12-15T15:50:00', 'ts': 1797360600, 'online': 0, 'max': 0, 'cpu': 21.33, 'mem_mb': 303.2, 'mem_percent': 1.0, 'running': True, 'samples': 3}]
-PASS custom history range returns buckets :: 10
+PASS alerts API shows active low_disk and firing event with Discord sent :: [{'id': 32, 'time': '2026-12-16T00:39:47', 'server_id': None, 'rule_id': 'low_disk', 'kind': 'firing', 'severity': 'warning', 'message': 'Host disk free space 13.8% is at or below 99.9% (free 70377693184 bytes)', 'value': 13.8, 'discord_status': 'sent'}]
+PASS cooldown elapsed emits reminder event :: Host disk free space 13.8% is at or below 99.9% (free 70377693184 bytes) (reminder; still active after 1s notice cooldown)
+PASS retained history returns downsample points with fields :: [{'t': '2026-12-16T00:24:45', 'ts': 1797391485, 'online': 0, 'max': 10, 'cpu': 1.03, 'mem_mb': 870.4, 'mem_percent': 3.0, 'tps': 20.0, 'tps_5m': 20.0, 'tps_15m': 20.0, 'mspt': 0.19, 'entities': 102, 'chunks': 147, 'jvm_used_mb': 299.2, 'jvm_max_mb': 1024.0, 'gc_runs': 27, 'gc_time_ms': 234.0, 'running': True, 'samples': 1}]
+PASS custom history range returns buckets :: 29
 PASS Overview shows backend active alert with message :: Survival
 Paper 1.21.4
 Online
 
-Mallard disposable test · World Survival · Sampled just now
+Mallard disposable test Â· World Survival Â· live cache Â· stale
 
 Restart
 Stop
-Alert · Low host disk space Host disk free space 13.8% is at or below 99.9% (free 70533935104 bytes) · active since 
+Alert Â· Low host disk space Host disk free space 13.8% is at or below 99.9% (free 70377693184 bytes) Â· active sinc
 PASS Alerts page shows active low_disk alert, stats and event timeline :: Retention & alerts
 Superuser
-10 host · 10 server samples
+282 host Â· 282 server samples
 
-Bounded local metric retention in a separate SQLite store, configurable alert rules with minimum durations/cooldowns/recovery messages, and optional Discord notif
+Bounded local metric retention in a separate SQLite store, configurable alert rules with minimum durations/cooldowns/recovery messages, and optional Discord not
 PASS Alerts page masks Discord webhook and never embeds secret URL
-PASS Rules list includes all five rules with slow_ticks honest unavailable note
-PASS Collect sample now button adds a sample :: (10, 11)
+PASS Rules list includes all six rules with low_tps and slow_ticks honest unavailable notes
+PASS Collect sample now button adds a sample :: (282, 283)
 PASS Retention form persists days and interval :: (8, 31)
 PASS Rule card saves threshold and recovery message :: {'label': 'High process CPU', 'description': 'Server Java process CPU percentage is at or above the threshold.', 'enabled': True, 'threshold': 80.0, 'unit': '%', 'duration_seconds': 60, 'cooldown_seconds': 300, 'recovery_message': 'CPU recovered via UI'}
 PASS UI Discord test hits stub webhook :: [{'content': 'Mallard test alert: Discord notifications are configured.'}]
-PASS Clear webhook removes stored URL and mask :: {'retention_days': 8, 'sample_interval_seconds': 31, 'discord_enabled': True, 'discord_webhook_url_masked': '', 'has_discord_webhook': False, 'rules': {'server_unavailable': {'label': 'Game unavailable', 'description': 'Server process is stopped or Crafty marked it crashed.', 'enabled': False, 'threshold': None, 'unit': '', 'duration_seconds': 60, 'cooldown_seconds': 300, 'recovery_message': 'Server is running again.'}, 'high_cpu': {'label': 'High process CPU', 'description': 'Server Java process CPU percentage is at or above the threshold.', 'enabled': True, 'threshold': 80.0, 'unit': '%', 'duration_seconds': 60, 'cooldown_seconds': 300, 'recovery_message': 'CPU recovered via UI'}, 'high_memory': {'label': 'High process memory', 'description': 'Server process memory percentage is at or above the threshold.', 'enabled': False, 'threshold': 90.0, 'unit': '%', 'duration_seconds': 60, 'cooldown_seconds': 300, 'recovery_message': 'Process memory returned below the threshold.'}, 'low_disk': {'label': 'Low host disk space', 'description': 'Free space percentage on the server drive is at or below the threshold.', 'enabled': True, 'threshold': 99.9, 'unit': '% free', 'duration_seconds': 0, 'cooldown_seconds': 1, 'recovery_message': 'Disk space recovered in test'}, 'slow_ticks': {'label': 'Slow ticks (MSPT)', 'description': 'Server tick duration is above the threshold. Requires TPS/MSPT telemetry, which is not collected yet, so this rule waits honestly without fabricating data.', 'enabled': False, 'threshold': 50.0, 'unit': 'mspt', 'duration_seconds': 60, 'cooldown_seconds': 300, 'recovery_message': 'Tick duration recovered below the threshold.'}}}
+PASS Clear webhook removes stored URL and mask :: {'retention_days': 8, 'sample_interval_seconds': 31, 'discord_enabled': True, 'discord_webhook_url_masked': '', 'has_discord_webhook': False, 'rules': {'server_unavailable': {'label': 'Game unavailable', 'description': 'Server process is stopped or Crafty marked it crashed.', 'enabled': False, 'threshold': None, 'unit': '', 'duration_seconds': 60, 'cooldown_seconds': 300, 'recovery_message': 'Server is running again.'}, 'high_cpu': {'label': 'High process CPU', 'description': 'Server Java process CPU percentage is at or above the threshold.', 'enabled': True, 'threshold': 80.0, 'unit': '%', 'duration_seconds': 60, 'cooldown_seconds': 300, 'recovery_message': 'CPU recovered via UI'}, 'high_memory': {'label': 'High process memory', 'description': 'Server process memory percentage is at or above the threshold.', 'enabled': False, 'threshold': 90.0, 'unit': '%', 'duration_seconds': 60, 'cooldown_seconds': 300, 'recovery_message': 'Process memory returned below the threshold.'}, 'low_disk': {'label': 'Low host disk space', 'description': 'Free space percentage on the server drive is at or below the threshold.', 'enabled': True, 'threshold': 99.9, 'unit': '% free', 'duration_seconds': 0, 'cooldown_seconds': 1, 'recovery_message': 'Disk space recovered in test'}, 'low_tps': {'label': 'Low TPS', 'description': 'Server 1-minute TPS is at or below the threshold. Uses live Mallard Bridge Paper telemetry when available; waits honestly without fabricating values when telemetry is unavailable.', 'enabled': False, 'threshold': 15.0, 'unit': 'tps', 'duration_seconds': 60, 'cooldown_seconds': 300, 'recovery_message': 'Tick rate recovered above the threshold.'}, 'slow_ticks': {'label': 'Slow ticks (MSPT)', 'description': 'Server average tick duration is at or above the threshold. Uses live Mallard Bridge Paper telemetry when available; waits honestly without fabricating values when telemetry is unavailable.', 'enabled': False, 'threshold': 50.0, 'unit': 'mspt', 'duration_seconds': 60, 'cooldown_seconds': 300, 'recovery_message': 'Tick duration recovered below the threshold.'}}}
 PASS UI saves replacement webhook while staying masked and absent from DOM
-PASS resolved event sent to Discord stub with recovery message :: [{'content': '[RESOLVED] host: Low host disk space resolved — Disk space recovered in test'}]
-PASS resolved event recorded and active alert cleared :: [{'id': 16, 'time': '2026-12-15T15:50:47', 'server_id': None, 'rule_id': 'low_disk', 'kind': 'resolved', 'severity': 'info', 'message': 'host: Low host disk space resolved — Disk space recovered in test', 'value': 13.8, 'discord_status': 'sent'}, {'id': 15, 'time': '2026-12-15T15:50:46', 'server_id': None, 'rule_id': 'low_disk', 'kind': 'firing', 'severity': 'warning', 'message': 'Host disk free space 13.8% is at or below 99.9% (free 70529204224 bytes) (reminder; still active after 1s notice cooldown)', 'value': 13.8, 'discord_status': 'sent'}]
+PASS resolved event sent to Discord stub with recovery message :: [{'content': '[RESOLVED] host: Low host disk space resolved â€” Disk space recovered in test'}]
+PASS resolved event recorded and active alert cleared :: [{'id': 38, 'time': '2026-12-16T00:39:58', 'server_id': None, 'rule_id': 'low_disk', 'kind': 'resolved', 'severity': 'info', 'message': 'host: Low host disk space resolved â€” Disk space recovered in test', 'value': 13.8, 'discord_status': 'sent'}, {'id': 37, 'time': '2026-12-16T00:39:57', 'server_id': None, 'rule_id': 'low_disk', 'kind': 'firing', 'severity': 'warning', 'message': 'Host disk free space 13.8% is at or below 99.9% (free 70373171200 bytes) (reminder; still active after 1s notice cooldown)', 'value': 13.8, 'discord_status': 'sent'}]
 PASS UI event timeline shows resolved entry and no active alert card :: Retention & alerts
 Superuser
-16 host · 16 server samples
+287 host Â· 287 server samples
 
-Bounded local metric retention in a separate SQLite store, configurable alert rules with minimum durations/cooldowns/recovery messages, and optional Discord notif
+Bounded local metric retention in a separate SQLite store, configurable alert rules with minimum durations/cooldowns/recovery messages, and optional Discord not
 PASS Performance retained history section renders real buckets
-PASS Retained history 7d range requests bucket 3600s :: Retained history · Mallard store
+PASS Retained history 7d range requests bucket 3600s :: Retained history Â· Mallard store
 
-Separate bounded SQLite metrics store with 15m, 1h, 6h, 24h, 7d and 30d ranges. Older ranges average into buckets; missing samples stay as gaps, n
+Separate bounded SQLite metrics store with 15m, 1h, 6h, 24h, 7d and 30d ranges plus a custom window. Older ranges average into buckets; missing sa
 PASS mobile Alerts no horizontal overflow :: {'sw': 390, 'iw': 390}
 PASS Non-superuser sees denied state on Retention & alerts page
 PASS no page errors in alerts test

@@ -163,7 +163,7 @@ class HytaleInstaller:
 
             if len(self.websocket_manager().clients) > 0:
                 self.websocket_manager().broadcast_page_params(
-                    "/panel/server_detail",
+                    "/mallard/servers",
                     {"id": new_id},
                     "vterm_new_line",
                     {"line": line + "<br />"},

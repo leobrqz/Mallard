@@ -86,7 +86,7 @@ ver=vers[0] if vers else None
 
 with sync_playwright() as p:
     b=p.chromium.launch(executable_path=r'C:\Program Files\Google\Chrome\Application\chrome.exe', headless=True, args=['--disable-gpu'])
-    c=b.new_context(viewport={'width':1440,'height':900}, ignore_https_errors=True); page=c.new_page(); errs=[]
+    c=b.new_context(bypass_csp=True, viewport={'width':1440,'height':900}, ignore_https_errors=True); page=c.new_page(); errs=[]
     page.on('pageerror', lambda e: errs.append(str(e)))
     page.goto(base+'/mallard/', wait_until='networkidle'); page.fill('input[name=username]','admin'); page.fill('input[name=password]',creds['password']); page.click('button[type=submit]'); page.wait_for_url('**/overview**'); page.wait_for_selector('text=Performance timeline'); time.sleep(.8)
     page.click('button[aria-label="Toggle color theme"]'); time.sleep(.3)
@@ -148,7 +148,7 @@ with sync_playwright() as p:
     page.screenshot(path='shots/164-mobile-plugins-dark.png')
     page.set_viewport_size({'width':1440,'height':900}); time.sleep(.2)
     # viewer page read-only
-    vc=b.new_context(viewport={'width':1440,'height':900}, ignore_https_errors=True); vp=vc.new_page(); vp.goto(base+'/mallard/login', wait_until='networkidle'); vp.fill('input[name=username]','viewer'); vp.fill('input[name=password]','ViewerPass!123'); vp.click('button[type=submit]'); vp.wait_for_url('**/overview**'); vp.goto(base+f'/mallard/servers/{SID}/plugins', wait_until='networkidle'); vp.wait_for_selector('h1:has-text("Worlds & plugins")', timeout=8000); time.sleep(.5)
+    vc=b.new_context(bypass_csp=True, viewport={'width':1440,'height':900}, ignore_https_errors=True); vp=vc.new_page(); vp.goto(base+'/mallard/login', wait_until='networkidle'); vp.fill('input[name=username]','viewer'); vp.fill('input[name=password]','ViewerPass!123'); vp.click('button[type=submit]'); vp.wait_for_url('**/overview**'); vp.goto(base+f'/mallard/servers/{SID}/plugins', wait_until='networkidle'); vp.wait_for_selector('h1:has-text("Worlds & plugins")', timeout=8000); time.sleep(.5)
     vt=vp.locator('.page').inner_text()
     remove_btns=vp.locator('button:has-text("Remove")')
     check('Viewer sees read-only plugin/world data with Config restriction notice', 'MallardBridge' in vt and 'Read-only view' in vt and 'Modrinth browser requires Config permission' in vt and vp.locator('.search-form').count()==0 and remove_btns.count()>=1 and all(remove_btns.nth(i).is_disabled() for i in range(remove_btns.count())))

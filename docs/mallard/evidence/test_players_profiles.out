@@ -1,37 +1,38 @@
 PASS unauth players GET rejected 403 :: 403
 PASS viewer can read profiles and session tracking read-only :: 200
-PASS real bots online and profiles show current sessions from log :: {'Alex': {'online': True, 'current_session_start': '2026-12-15T16:13:17', 'current_session_seconds': 4, 'playtime_seconds': 23, 'session_count': 3}}
-PASS active sessions recorded with real join timestamps :: [{'joined': '2026-12-15T16:13:17', 'joined_ts': 1797361997, 'left': None, 'left_ts': None, 'duration_seconds': 4, 'active': True, 'source': 'log'}]
-PASS activity calendar includes 30 days and today playtime :: [{'date': '2026-12-14', 'seconds': 0}, {'date': '2026-12-15', 'seconds': 23}]
-PASS bot disconnect closes sessions with real duration :: {'joined': '2026-12-15T16:13:17', 'joined_ts': 1797361997, 'left': '2026-12-15T16:13:24', 'left_ts': 1797362004, 'duration_seconds': 7, 'active': False, 'source': 'log'}
-PASS both players have recorded sessions and retained playtime :: {'Alex': (3, 26), 'Steve': (2, 14)}
-PASS player sessions persisted in metrics SQLite store :: [('Alex', 1797361958, 1797361965, 'log'), ('Steve', 1797361958, 1797361965, 'log'), ('Alex', 1797361969, 1797361981, 'log'), ('Alex', 1797361997, 1797362004, 'log')]
+PASS real bots online and profiles show current sessions from log :: {'Alex': {'online': True, 'current_session_start': '2026-12-16T00:46:26', 'current_session_seconds': 4, 'playtime_seconds': 4, 'session_count': 1}}
+PASS active sessions recorded with real join timestamps :: [{'joined': '2026-12-16T00:46:26', 'joined_ts': 1797392786, 'left': None, 'left_ts': None, 'duration_seconds': 4, 'active': True, 'source': 'log'}]
+PASS activity calendar includes 30 days and today playtime :: [{'date': '2026-12-15', 'seconds': 0}, {'date': '2026-12-16', 'seconds': 4}]
+PASS bot disconnect closes sessions with real duration :: {'joined': '2026-12-16T00:46:26', 'joined_ts': 1797392786, 'left': '2026-12-16T00:46:33', 'left_ts': 1797392793, 'duration_seconds': 7, 'active': False, 'source': 'log'}
+PASS both players have recorded sessions and retained playtime :: {'Alex': (1, 7), 'Steve': (1, 7)}
+PASS player sessions persisted in metrics SQLite store :: [('Steve', 1797392786, 1797392793, 'log'), ('Alex', 1797392786, 1797392793, 'log')]
 PASS Players page shows skin avatars and selected online profile :: Players
 Survival
 Online
 
-Online names come from the live Crafty ping sample; bans from banned-players.json; operators from ops.json. · sample just now
+Online names come from the live Crafty ping sample; bans from banned-players.json; operators from ops.json.
 
 Online now
 1 / 10
-Live ping sample
+Ping sample stale
 Operators
 1
-F
+From ops.json
+Bann
 PASS Profile detail shows session, playtime, 30-day heatmap and honest ping state :: Alex
 Online
 OPERATOR
 Currently connected
 RECORDED PLAYTIME
-32s
+13s
 CURRENT SESSION
-6s · joined 15 Dec, 16:13:29
+6s Â· joined 16 Dec, 00:46:38
 LAST SEEN
-15 Dec, 16:13:35
+16 Dec, 00:46:44
 FIRST SESSION TRACKED
-15 Dec, 16:12:38
+16 Dec, 00:46:26
 SESSIONS RECORDED
-4
+2
 PING
 Not reported by Crafty's ping sample
 30-day activity
@@ -41,18 +42,18 @@ PASS Selecting offline Steve shows prior closed session from log :: Steve
 Offline
 Last seen just now
 RECORDED PLAYTIME
-14s
+7s
 CURRENT SESSION
 Not connected
 LAST SEEN
-15 Dec, 16:13:24
+16 Dec, 00:46:33
 FIRST SESSION TRACKED
-15 Dec, 16:12:38
+16 Dec, 00:46:26
 SESSIONS RECORDED
-2
+1
 PING
 Not reported by Crafty's ping sample
-30-day 
+30-day a
 PASS mobile Players profiles page no horizontal overflow :: {'sw': 390, 'iw': 390}
 PASS Viewer sees profiles read-only without moderation actions
 PASS no page errors in players profiles test

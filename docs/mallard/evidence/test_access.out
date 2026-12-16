@@ -3,11 +3,11 @@ PASS unauth access endpoint rejected 403 :: 403
 PASS Access page lists real users and roles :: Users & roles
 Superuser administration
 
-Accounts and per-server roles · actions use Crafty's validated users/roles API; passwords are never displayed 
+Accounts and per-server roles Â· actions use Crafty's validated users/roles API; passwords are never displayed 
 PASS Access page shows per-server role permission masks :: Users & roles
 Superuser administration
 
-Accounts and per-server roles · actions use Crafty's validated users/roles API; passwords are never displayed or logged
+Accounts and per-server roles Â· actions use Crafty's validated users/roles API; passwords are never displayed or logged
 
 Back to Settings
 Users
@@ -18,10 +18,11 @@ PASS UI creates user with assigned role :: M
 mallard_test_user
 Enabled
 User #6
-·
-Created 15 Dec, 14:41:15
-·
+Â·
+Created 16 Dec, 00:40:15
+Â·
 mallard viewer
+Edit
 Disable
 Delete
 PASS New user can sign in through Crafty auth :: 200

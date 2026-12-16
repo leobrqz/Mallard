@@ -1,0 +1,198 @@
+{
+  "environment": {
+    "base_url": "https://127.0.0.1:8443",
+    "server_id": "6063880d-1ff5-4616-95ac-601fd7c190da",
+    "platform": "win32",
+    "python": "3.14.5",
+    "iterations_per_endpoint": 25,
+    "idle_seconds_before_first_calls": 12.0
+  },
+  "auth_login_ms": 106.56,
+  "idle_first_call_ms": {
+    "me": {
+      "ms": 10.15,
+      "status": 200
+    },
+    "overview_1h": {
+      "ms": 24.62,
+      "status": 200
+    },
+    "host": {
+      "ms": 10.85,
+      "status": 200
+    },
+    "servers_overview": {
+      "ms": 14.03,
+      "status": 200
+    }
+  },
+  "api": {
+    "me": {
+      "n": 25,
+      "p50_ms": 9.49,
+      "p95_ms": 10.9,
+      "min_ms": 9.01,
+      "max_ms": 11.33
+    },
+    "servers_overview": {
+      "n": 25,
+      "p50_ms": 12.24,
+      "p95_ms": 12.72,
+      "min_ms": 11.68,
+      "max_ms": 13.27
+    },
+    "overview_1h": {
+      "n": 25,
+      "p50_ms": 20.77,
+      "p95_ms": 23.4,
+      "min_ms": 19.69,
+      "max_ms": 28.15
+    },
+    "console_context": {
+      "n": 25,
+      "p50_ms": 15.29,
+      "p95_ms": 16.02,
+      "min_ms": 15.03,
+      "max_ms": 19.16
+    },
+    "console_logs_limit200": {
+      "n": 25,
+      "p50_ms": 5.1,
+      "p95_ms": 5.84,
+      "min_ms": 4.91,
+      "max_ms": 6.23
+    },
+    "history_1h": {
+      "n": 25,
+      "p50_ms": 8.62,
+      "p95_ms": 9.46,
+      "min_ms": 8.14,
+      "max_ms": 10.21
+    },
+    "host_history_1h": {
+      "n": 25,
+      "p50_ms": 8.77,
+      "p95_ms": 9.47,
+      "min_ms": 8.51,
+      "max_ms": 30.26
+    },
+    "host": {
+      "n": 25,
+      "p50_ms": 9.39,
+      "p95_ms": 10.17,
+      "min_ms": 8.93,
+      "max_ms": 17.58
+    },
+    "alerts_settings": {
+      "n": 25,
+      "p50_ms": 12.94,
+      "p95_ms": 13.71,
+      "min_ms": 12.44,
+      "max_ms": 20.25
+    }
+  },
+  "processes": [
+    {
+      "kind": "backend",
+      "pid": 51652,
+      "rss_mb": 4.1,
+      "cpu_percent_idle_4s": 0.0
+    },
+    {
+      "kind": "backend",
+      "pid": 51724,
+      "rss_mb": 97.7,
+      "cpu_percent_idle_4s": 0.4
+    },
+    {
+      "kind": "paper_server",
+      "pid": 36724,
+      "rss_mb": 903.3,
+      "cpu_percent_idle_4s": 7.4
+    }
+  ],
+  "login_page_load_ms": 685.7,
+  "login_assets": {
+    "count": 3,
+    "transfer_kb": 207.8,
+    "encoded_kb": 206.9,
+    "files": [
+      {
+        "name": "index-7z2XmEP6.js",
+        "transfer_kb": 120.8
+      },
+      {
+        "name": "index-CDfCsHsh.css",
+        "transfer_kb": 39.4
+      },
+      {
+        "name": "inter-latin-wght-normal-B-_oQOMI.woff2",
+        "transfer_kb": 47.5
+      }
+    ]
+  },
+  "login_to_overview_usable_ms": 498.2,
+  "overview_assets": {
+    "count": 22,
+    "transfer_kb": 786.1
+  },
+  "console_navigation_ms": 1420.6,
+  "console_navigation_transfer": {
+    "count": 17,
+    "transferKB": 51
+  },
+  "autocomplete_input_to_next_paint_2raf_ms": {
+    "n": 29,
+    "p50": 33.3,
+    "p95": 34,
+    "max": 35.3
+  },
+  "browser_page_errors": [],
+  "bundle_kb": {
+    "index-7z2XmEP6.js": 120.54,
+    "index-CDfCsHsh.css": 39.14
+  },
+  "bundle_total_kb": 1629.9,
+  "route_chunks": [
+    "Access-Bnfoa-WK.js:20.6kB",
+    "Alerts-CW0YCyBm.js:20.9kB",
+    "Audit-DfrdHWyx.js:6.6kB",
+    "Backups-5kks2Ef1.js:22.6kB",
+    "CommandPalette-CQp6hagR.js:17.8kB",
+    "Config-Ie2GqMfe.js:10.9kB",
+    "Console-DofFZkyt.js:35.1kB",
+    "CreateServer-BQ_vqpd9.js:29.3kB",
+    "Files-gEgwPRd2.js:16.2kB",
+    "Host-Ty9t7by2.js:22.1kB",
+    "HostChart-3Z44d5TM.js:5.1kB",
+    "Overview-BOCLE0Sc.js:23.0kB",
+    "PanelConfig-D4z_LNio.js:15.1kB",
+    "Performance-DEv94eRD.js:46.2kB",
+    "PerformanceChart-U1D7TnkB.js:27.1kB",
+    "Players-BMm6OxOb.js:39.6kB",
+    "Plugins-9Z2a0EUu.js:31.3kB",
+    "Schedules-WEItTIoK.js:21.7kB",
+    "Security-CUWQUoI_.js:29.2kB",
+    "Servers-D6gY1lXC.js:12.2kB",
+    "Settings-D8sYr5J_.js:19.3kB",
+    "TimelineChart-CHtHUbMl.js:2.9kB",
+    "Update-CPEvCWEe.js:22.6kB",
+    "Webhooks-B9yt0CFe.js:14.1kB",
+    "arrow-down-to-line-KaikO5UP.js:0.3kB",
+    "arrow-left-BRG6P2rO.js:0.3kB",
+    "arrow-right-BAUBSKOn.js:0.3kB",
+    "bell-ring-k6n-ni4E.js:0.5kB",
+    "check-KBNq1E2x.js:0.3kB",
+    "chevron-right-Di5ySQib.js:0.3kB",
+    "circle-arrow-up-BeoMuf2f.js:0.4kB",
+    "circle-off-VonpdPsT.js:0.4kB",
+    "clock-3-ByTKmSfZ.js:0.3kB",
+    "copy-D_jyY_sZ.js:0.4kB",
+    "hard-drive-C1r4nUpE.js:0.5kB",
+    "key-round-BtNSTg1_.js:0.5kB",
+    "memory-stick-3Ipx8-Q9.js:0.5kB",
+    "pencil-CSZLJdvM.js:0.4kB",
+    "play-DmMPN_U_.js:0.3kB",
+    "power-2ReZRMF_.js:0.6kB"
+  ]
+}

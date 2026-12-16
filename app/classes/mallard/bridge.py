@@ -25,14 +25,16 @@ the local index.  Command execution stays on Crafty's normal authorized path.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
+import threading
 import time
 import typing as t
 from dataclasses import dataclass
 from urllib.parse import quote
 
-import httpx
+import requests
 
 logger = logging.getLogger(__name__)
 
@@ -224,21 +226,40 @@ class NullBridgeProvider:
 class HttpBridgeProvider:
     """Authenticated loopback HTTP client for the optional Paper plugin."""
 
+    MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+
     def __init__(self, base_url: str, token: str) -> None:
         self.base_url = base_url.rstrip("/")
         self.token = token
         self._status_cache: dict[str, tuple[float, dict]] = {}
+        self._session = requests.Session()
+        self._session.trust_env = False
+        self._session_lock = threading.Lock()
 
     def _headers(self) -> dict:
         return {"Authorization": f"Bearer {self.token}", "Accept": "application/json"}
 
-    async def _get(self, path: str, timeout: float | None = None) -> dict | None:
+    def _get_sync(self, path: str, timeout: float | None = None) -> dict | None:
+        # Creating a fresh AsyncClient costs ~350 ms on Windows (TLS/context
+        # setup), which used to stall the first status/telemetry request after
+        # an idle gap. A persistent requests.Session on a worker thread keeps
+        # the Tornado event loop responsive and localhost round-trips ~ms.
         try:
-            async with httpx.AsyncClient(timeout=timeout or _timeout_seconds()) as client:
-                response = await client.get(
-                    f"{self.base_url}{path}", headers=self._headers()
+            effective = timeout or _timeout_seconds()
+            # Keep connect attempts short for a loopback peer so an unavailable
+            # plugin fails fast instead of stalling the awaited request for the
+            # full read timeout; healthy loopback connects complete in <1 ms.
+            connect_timeout = min(0.025, effective)
+            with self._session_lock:
+                response = self._session.get(
+                    f"{self.base_url}{path}",
+                    headers=self._headers(),
+                    timeout=(connect_timeout, effective),
+                    allow_redirects=False,
                 )
             if response.status_code != 200:
+                return None
+            if len(response.content) > self.MAX_RESPONSE_BYTES:
                 return None
             data = response.json()
             return data if isinstance(data, dict) else None
@@ -246,11 +267,16 @@ class HttpBridgeProvider:
             logger.debug("Mallard Bridge request failed for %s: %s", path, exc)
             return None
 
+    async def _get(self, path: str, timeout: float | None = None) -> dict | None:
+        return await asyncio.to_thread(self._get_sync, path, timeout)
+
     async def status(self, server_id: str) -> dict:
         now = time.monotonic()
         cached = self._status_cache.get(server_id)
-        if cached and now - cached[0] < 8.0:
-            return cached[1]
+        if cached:
+            ttl = 8.0 if cached[1].get("available") else 4.0
+            if now - cached[0] < ttl:
+                return cached[1]
         health = await self._get("/health", timeout=min(_timeout_seconds(), 0.5))
         if health and str(health.get("status", "")).lower() == "ok":
             result = {

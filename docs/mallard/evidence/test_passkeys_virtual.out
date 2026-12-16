@@ -1,0 +1,18 @@
+PASS viewer role exists for passkey user :: 1
+PASS passkey authentication enabled with matching base URL :: (200, '{"status":"ok"}')
+PASS temporary passkey user created :: (201, '{"status":"ok","data":{"user_id":"6"}}')
+PASS virtual authenticator attached to browser context :: {'authenticatorId': 'd4b1844a-6cee-4004-aa92-04cdf4d129e8'}
+PASS Security page shows enabled passkey registration form
+PASS passkey registers through real WebAuthn attestation
+PASS passkey API reports registered credential without private material :: [{'id': '5029eb9c-0b47-4ab2-ade7-8ad0a9390ef0', 'name': 'Virtual key', 'device_type': 'single_device', 'backed_up': False, 'created_at': '2026-12-16T01:05:41.531566', 'last_used_at': None}]
+PASS passkey sign-in with username succeeds and reaches overview :: https://localhost:8443/mallard/servers/6063880d-1ff5-4616-95ac-601fd7c190da/overview
+PASS passkey-authenticated session belongs to the passkey user :: {'id': '6', 'username': 'mallard_passkey', 'superuser': False, 'roles': ['mallard viewer']}
+PASS passkey sign-in without username uses discoverable credential :: https://localhost:8443/mallard/servers/6063880d-1ff5-4616-95ac-601fd7c190da/overview
+PASS passkey deletion asks confirmation naming credential
+PASS passkey deletion removes credential
+PASS no page errors in passkey test :: []
+PASS passkey login options endpoint rate-limits per IP with 429 and Retry-After :: {'count': 31, 'last': 429, 'body': {'status': 'error', 'error': 'TOO_MANY_ATTEMPTS', 'error_data': 'Too many passkey attempts. Try again shortly.'}, 'retry_after': '59'}
+PASS original passkey/panel config restored :: (200, '{"status":"ok"}')
+PASS temporary passkey user cleaned up
+
+TOTAL 16 PASS 16 FAIL 0

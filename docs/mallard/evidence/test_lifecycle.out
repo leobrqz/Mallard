@@ -1,5 +1,5 @@
 PASS server initially online
-PASS stop confirmation names target and affected players :: Stop Survival? |  | Target · Survival |  | The server will be asked to stop gracefully. Connected players will be disconnected. |  | No players online right now | Cancel | Stop ser
+PASS stop confirmation names target and affected players :: Stop Survival? |  | Target Â· Survival |  | The server will be asked to stop gracefully. Connected players will be disconnected. |  | No players online right now | Cancel | Stop ser
 PASS stop action updates overview to offline
 PASS offline overview shows honest empty players state
 PASS offline console shows offline banner
@@ -7,7 +7,7 @@ PASS offline console disables Send button
 PASS offline Ctrl+Enter does not send and shows hint
 PASS backend rejects execute with 409 while offline :: (409, '{"status":"error","error":"SERVER_OFFLINE","error_data":"Server is offline; the ')
 PASS backend rejects clone_server action while not whitelisted
-PASS backend restart drops stream and shows reconnecting UI :: Live stream disconnected. Reconnecting in 1s — command submission is paused until the stream returns.
+PASS backend restart drops stream and shows reconnecting UI :: Live stream disconnected. Reconnecting in 1s â€” command submission is paused until the stream returns.
 Reconnect now
 PASS restarted Crafty backend accepts connections
 PASS open console reconnects after backend restart

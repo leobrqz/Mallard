@@ -2,6 +2,7 @@ import logging
 import ipaddress
 import re
 import typing as t
+from urllib.parse import urlsplit
 import orjson
 import nh3
 import tornado.web
@@ -21,6 +22,45 @@ logger = logging.getLogger(__name__)
 auth_log = logging.getLogger("auth")
 
 bearer_pattern = re.compile(r"^Bearer ", flags=re.IGNORECASE)
+UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+
+def _origin_matches_host(
+    origin: t.Optional[str],
+    host: t.Optional[str],
+    forwarded_host: t.Optional[str] = None,
+) -> bool:
+    """Return True when ``origin`` names the same host as ``host``.
+
+    Browser ``Origin`` and ``Referer`` values are compared by authority
+    (``hostname:port``) against the request's ``Host`` header, ignoring case
+    and surrounding whitespace. ``null`` origins, malformed values and
+    non-HTTP(S) schemes never match. A trusted proxy's first
+    ``X-Forwarded-Host`` entry is accepted as an alternative host.
+    """
+    if not origin or not host:
+        return False
+    if not isinstance(origin, str) or not isinstance(host, str):
+        return False
+    if forwarded_host is not None and not isinstance(forwarded_host, str):
+        forwarded_host = None
+    origin = origin.strip()
+    if not origin or origin.lower() == "null":
+        return False
+    try:
+        parsed = urlsplit(origin)
+    except ValueError:
+        return False
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+        return False
+
+    origin_host = parsed.netloc.lower()
+    candidate_hosts = [host.strip().lower()]
+    if forwarded_host:
+        first_forwarded = forwarded_host.split(",")[0].strip().lower()
+        if first_forwarded:
+            candidate_hosts.append(first_forwarded)
+    return origin_host in candidate_hosts
 
 
 class BaseHandler(tornado.web.RequestHandler):
@@ -51,25 +91,92 @@ class BaseHandler(tornado.web.RequestHandler):
         self.api_key = None
 
     def set_default_headers(self) -> None:
-        """
-        Fix CORS
-        """
-        self.set_header("Access-Control-Allow-Origin", "*")
+        """Apply baseline security headers without wildcard CORS."""
+        self.set_header("X-Content-Type-Options", "nosniff")
+        self.set_header("X-Frame-Options", "DENY")
+        self.set_header("Referrer-Policy", "no-referrer")
         self.set_header(
-            "Access-Control-Allow-Headers",
-            "Content-Type, x-requested-with, Authorization",
-        )
-        self.set_header(
-            "Access-Control-Allow-Methods", "POST, GET, PUT, DELETE, OPTIONS"
+            "Permissions-Policy", "camera=(), microphone=(), geolocation=()"
         )
 
     def options(self, *_, **__):
-        """
-        Fix CORS
-        """
-        # no body
+        """Return an empty response to preflight/OPTIONS without CORS headers."""
         self.set_status(204)
         self.finish()
+
+    def _trusted_forwarded_host(self) -> t.Optional[str]:
+        """Return X-Forwarded-Host only when sent by a trusted proxy."""
+        forwarded_host = self.request.headers.get("X-Forwarded-Host")
+        if not forwarded_host:
+            return None
+        try:
+            trusted = self.helper.get_setting("trusted_proxies") or []
+        except Exception:  # pylint: disable=broad-except
+            return None
+        if not isinstance(trusted, (list, tuple, set)):
+            return None
+        remote_ip = getattr(self.request, "remote_ip", None)
+        if remote_ip and remote_ip in trusted:
+            return forwarded_host
+        return None
+
+    def _request_origin_matches_host(self) -> bool:
+        """Check Origin (or Referer) against Host for a browser mutation.
+
+        Requests without Origin and Referer are allowed for CLI and API-key
+        clients. Requests carrying either header must match the Host header
+        (or a trusted proxy's X-Forwarded-Host).
+        """
+        headers = self.request.headers
+        host = headers.get("Host") or getattr(self.request, "host", "") or ""
+        forwarded_host = self._trusted_forwarded_host()
+
+        origin = headers.get("Origin")
+        if origin is not None:
+            return _origin_matches_host(origin, host, forwarded_host)
+        referer = headers.get("Referer")
+        if referer is not None:
+            return _origin_matches_host(referer, host, forwarded_host)
+        return True
+
+    def _reject_cross_site_mutation(self) -> bool:
+        """Reject unsafe cross-site browser requests and return True if sent.
+
+        Safe methods are always allowed. Non-browser requests without Origin
+        and Referer continue to work. On a mismatch a 403 CSRF_REJECTED JSON
+        response is written and True is returned.
+        """
+        method = getattr(self.request, "method", "") or ""
+        if not isinstance(method, str) or method.upper() not in UNSAFE_METHODS:
+            return False
+        if self._request_origin_matches_host():
+            return False
+        logger.warning(
+            "Rejected cross-site %s request to %s from %s",
+            method.upper(),
+            getattr(self.request, "path", ""),
+            getattr(self.request, "remote_ip", "unknown"),
+        )
+        self.finish_json(
+            403,
+            {
+                "status": "error",
+                "error": "CSRF_REJECTED",
+                "error_data": "Cross-site request rejected",
+            },
+        )
+        return True
+
+    def set_token_cookie(self, token: str, expires_days: int) -> None:
+        """Set the session token cookie with hardened browser attributes."""
+        self.set_cookie(
+            "token",
+            token,
+            expires_days=int(expires_days),
+            httponly=True,
+            secure=True,
+            samesite="Lax",
+        )
 
     def get_remote_ip(self) -> str:
         """Returns IP address of the remote request or headers. Validates header are
@@ -349,7 +456,7 @@ class BaseHandler(tornado.web.RequestHandler):
                 goto = self.helper.translation.translate(
                     "otp", "goToPage", user["lang"]
                 )
-                url = f"/panel/edit_user_otp?id={user['user_id']}"
+                url = "/mallard/settings/security"
                 return self.finish_json(
                     403,
                     {

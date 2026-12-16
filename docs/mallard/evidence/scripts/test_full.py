@@ -20,7 +20,7 @@ def wait(cond, timeout=10, step=0.2):
 
 with sync_playwright() as p:
     browser=p.chromium.launch(executable_path=r'C:\Program Files\Google\Chrome\Application\chrome.exe', headless=True, args=['--disable-gpu'])
-    ctx=browser.new_context(viewport={'width':1440,'height':900}, ignore_https_errors=True, device_scale_factor=1)
+    ctx=browser.new_context(bypass_csp=True, viewport={'width':1440,'height':900}, ignore_https_errors=True, device_scale_factor=1)
     ctx.add_init_script("""
       (function(){
         const Orig = window.WebSocket;
@@ -219,9 +219,9 @@ with sync_playwright() as p:
     first=page.locator('.palette-row').first.inner_text()
     check('palette lag 15m offers timeline action', '15m' in first and 'timeline' in first.lower(), first)
     page.screenshot(path='shots/16-palette-lag-dark.png')
-    page.keyboard.press('Enter'); page.wait_for_url('**/overview?range=15m', timeout=6000)
-    page.wait_for_selector('text=Performance timeline'); time.sleep(1)
-    check('palette lag 15m navigates to 15m range', page.locator('.range-tab.active:has-text("15m")').count()==1)
+    page.keyboard.press('Enter'); page.wait_for_url('**/performance?range=15m', timeout=6000)
+    page.wait_for_selector('.retained-section', timeout=8000); time.sleep(1)
+    check('palette lag 15m navigates to Performance 15m range', page.locator('.range-tab.active:has-text("15m")').count()==1)
     page.screenshot(path='shots/17-overview-dark-15m.png')
 
     # palette console survival
@@ -289,7 +289,7 @@ with sync_playwright() as p:
     ctx.close()
 
     # ---- viewer role isolation
-    vctx=browser.new_context(viewport={'width':1440,'height':900}, ignore_https_errors=True)
+    vctx=browser.new_context(bypass_csp=True, viewport={'width':1440,'height':900}, ignore_https_errors=True)
     vpage=vctx.new_page()
     vpage.goto(base+'/mallard/', wait_until='networkidle')
     vpage.fill('input[name=username]', 'viewer'); vpage.fill('input[name=password]', 'ViewerPass!123'); vpage.click('button[type=submit]')
@@ -315,7 +315,7 @@ with sync_playwright() as p:
     vctx.close()
 
     # ---- outsider no roles
-    octx=browser.new_context(viewport={'width':1440,'height':900}, ignore_https_errors=True)
+    octx=browser.new_context(bypass_csp=True, viewport={'width':1440,'height':900}, ignore_https_errors=True)
     opage=octx.new_page()
     opage.goto(base+'/mallard/', wait_until='networkidle')
     opage.fill('input[name=username]', 'outsider'); opage.fill('input[name=password]', 'OutsiderPass!123'); opage.click('button[type=submit]')
@@ -330,17 +330,18 @@ with sync_playwright() as p:
     octx.close()
 
     # ---- unauth API
-    anon=browser.new_context(ignore_https_errors=True)
+    anon=browser.new_context(bypass_csp=True, ignore_https_errors=True)
     r=anon.request.get(base+f'/api/v3/mallard/servers/{SID}/overview')
     check('unauthenticated overview rejected 403', r.status==403, r.status)
     r=anon.request.post(base+f'/api/v3/mallard/servers/{SID}/console/execute', data=json.dumps({'command':'list'}), headers={'Content-Type':'application/json'})
     check('unauthenticated execute rejected 403', r.status==403, r.status)
     r=anon.request.get(base+'/mallard/')
     check('Mallard SPA served by same backend origin', r.status==200 and 'text/html' in r.headers.get('content-type',''), (r.status, r.headers.get('content-type')))
-    r=anon.request.get(base+'/panel/dashboard', max_redirects=0)
-    check('legacy Crafty panel route still present/redirects', r.status in (200,302), r.status)
-    r=anon.request.get(base+'/login')
-    check('legacy Crafty login page still accessible', r.status==200, r.status)
+    r=anon.request.get(base+'/', max_redirects=0)
+    check('root redirects to /mallard/', r.status in (301,302) and r.headers.get('location')=='/mallard/', (r.status, r.headers.get('location')))
+    for legacy_path in ['/panel/dashboard','/login','/server/step1','/status']:
+        r=anon.request.get(base+legacy_path, max_redirects=0)
+        check(f'legacy Crafty route removed: {legacy_path}', r.status==404, r.status)
     anon.close()
     browser.close()
 

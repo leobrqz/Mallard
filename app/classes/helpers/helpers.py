@@ -131,7 +131,7 @@ MASTER_CONFIG = {
     "general_user_log_access": False,
     "base_url": "localhost:8443",
     "enable_passkey_auth": False,
-    "passkey_rp_name": "Crafty Controller",
+    "passkey_rp_name": "Mallard",
     "experimental": False,
     "silent_notif_fields": ["dashboard_columns", "server_order"],
     "time_range_presets": [
@@ -242,7 +242,6 @@ class Helpers:
             self.config_dir, "bigbucket.json"
         )
         self.big_bucket_hytale_cache = os.path.join(self.config_dir, "hytale.json")
-        self.credits_cache = os.path.join(self.config_dir, "credits.json")
 
         self.passhasher = PasswordHasher()
         self.exiting = False
@@ -806,6 +805,8 @@ class Helpers:
     def load_themes(self):
         theme_list = []
         themes_path = os.path.join(self.webroot, "static", "assets", "css", "themes")
+        if not os.path.isdir(themes_path):
+            return theme_list
         theme_files = [
             file
             for file in os.listdir(themes_path)
@@ -1265,7 +1266,7 @@ class Helpers:
         return False
 
     def get_gravatar_image(self, email):
-        profile_url = "/static/assets/images/faces-clipart/pic-3.png"
+        profile_url = "/static/mallard/favicon.svg"
         # http://en.gravatar.com/site/implement/images/#rating
         if self.get_setting("allow_nsfw_profile_pictures"):
             rating = "x"

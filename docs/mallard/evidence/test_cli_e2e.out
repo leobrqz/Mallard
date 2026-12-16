@@ -1,0 +1,374 @@
+C:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\docs\mallard\evidence\scripts\test_cli_e2e.py:11: SyntaxWarning: "\T" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\T"? A raw string is also an option.
+  --profile PATH     disposable temp root (default ...\Temp\mallard-107)
+PASS CLI executable --version
+PASS CLI --help lists command groups
+PASS commands --json discovery
+PASS commands --json raw
+PASS commands manifest covers all groups
+PASS every manifest command has output schema
+PASS schema document has envelope/error/exit codes
+PASS schema COMMAND returns versioned command schema
+PASS config profile create
+PASS profile create stores URL/TLS, active
+PASS auth login admin
+PASS login returns user/product and stores token
+PASS login never prints password or stored token
+PASS config show redacted
+PASS config show never prints stored token
+PASS auth whoami
+PASS whoami shows admin superuser
+PASS config profile list
+PASS profile list has active e2e profile
+PASS panel health
+PASS panel health reachable with backend version
+PASS panel version
+PASS panel version reports cli and backend
+PASS panel status auth
+PASS panel status includes authenticated user and server perms
+PASS panel metrics panel
+PASS OpenMetrics panel content present
+PASS panel metrics host
+PASS OpenMetrics host content present
+PASS panel metrics server
+PASS OpenMetrics server content has live version
+PASS settings panel get
+PASS settings panel get returns real config
+PASS settings panel set dry-run
+PASS settings panel dry-run redacts nothing sensitive and plans PATCH
+PASS settings show
+PASS settings show aggregates account/product/alerts
+PASS settings integrations
+PASS integrations reports bridge/OpenMetrics/Plan/spark
+PASS support-logs download
+PASS support zip written and contains summary
+PASS support zip includes runtime summary and logs
+PASS servers list
+PASS servers list returns authorized server
+PASS servers start (ensure)
+PASS servers wait ready
+PASS wait ready returns online Paper state
+PASS servers status normalized
+PASS status resolves by name and reports online/version/telemetry honestly
+PASS servers inspect
+PASS inspect returns config and runtime status
+PASS servers kill dry-run
+PASS kill dry-run warns data-loss and names server
+PASS servers kill needs confirmation
+PASS servers builds
+PASS servers builds lists cached categories
+PASS servers history
+PASS servers lifecycle-history
+PASS lifecycle history reads audit entries
+PASS servers update get
+PASS update center exposes executable/watcher/categories
+PASS servers update set dry-run
+PASS servers update set watcher on
+PASS update watcher enabled
+PASS servers update set watcher off
+PASS update watcher restored off
+PASS update set requires confirmation non-interactively
+PASS update apply dry-run
+PASS update apply needs confirmation
+PASS servers create dry-run
+PASS create dry-run plans download request
+PASS servers create bedrock dry-run
+PASS bedrock create dry-run builds validated platform payload
+PASS diagnostics host
+PASS host metrics include host/process/crafty
+PASS diagnostics performance
+PASS performance returns timeline/stats/telemetry
+PASS diagnostics history custom
+PASS history reports range and points
+PASS diagnostics telemetry
+PASS telemetry honest unavailable without bridge
+PASS diagnostics plan
+PASS Plan honest unavailable state
+PASS diagnostics spark status
+PASS spark detected from real Paper log
+PASS diagnostics spark reports
+PASS spark reports references listed
+PASS spark start dry-run
+PASS spark start external confirmation
+PASS diagnostics correlate
+PASS correlate combines server/timeline/logs/spark/plan
+PASS diagnostics report export
+PASS report file redacted valid JSON with summary
+PASS diagnostics log-search
+PASS log-search finds real bridge startup lines
+PASS diagnostics audit
+PASS audit log entries readable
+PASS alerts list
+PASS alerts list returns active/events/rules
+PASS alerts active
+PASS alerts events
+PASS alerts rules
+PASS alert rules include slow_ticks
+PASS alerts settings get
+PASS alert settings masked Discord state
+PASS alerts settings set
+PASS alert settings set updates slow_ticks threshold
+PASS alerts settings restore
+PASS alerts collect
+PASS alert collect writes sample
+PASS alerts test-discord dry-run
+PASS alerts test-discord confirmation
+PASS players online before bots
+PASS players online wait
+PASS players online
+PASS Alex and Steve online via real bots
+PASS players list
+PASS players list includes profiles/ops/bans
+PASS players profile Alex
+PASS profile has sessions/activity/playtime
+PASS players sessions Alex
+PASS session history listed
+PASS players playtime Alex
+PASS playtime seconds present
+PASS players activity Alex
+PASS activity window 7 days
+PASS players ping Alex unavailable honest
+PASS player ping honest unavailable without telemetry
+PASS players skin Alex
+PASS skin reference metadata present
+PASS players bans/ops
+PASS players ops
+PASS players plan unavailable
+PASS players plan honest unavailable
+PASS players kick dry-run
+PASS players kick confirmation required
+PASS players kick Steve
+PASS kick accepted
+PASS players ban Alex
+PASS players bans shows Alex
+PASS players bans poll
+PASS players pardon Alex
+PASS players bans poll2
+PASS players op/deop Steve
+PASS players deop Steve
+PASS players whitelist add
+PASS players whitelist poll
+PASS players whitelist list
+PASS whitelist add persisted to whitelist.json
+PASS players whitelist remove
+PASS players ipbans list
+PASS players ipbans ban
+PASS players ipbans list after ban
+PASS ipban poll
+PASS players ipbans pardon
+PASS ipban poll2
+PASS console logs filtered
+PASS console logs finds real bridge lines
+PASS console logs severity error
+PASS console severity filter valid
+PASS console search
+PASS console suggest local
+PASS suggest fallback local gives enum values
+PASS console validate
+PASS validate does not execute
+PASS console execute needs confirmation
+PASS console execute dry-run
+PASS console execute streaming marker
+PASS tail --follow --jsonl streams log records and end marker
+PASS tail stream includes executed marker
+PASS console logs marker after execute
+PASS console logs finds executed command output
+PASS console execute secret redaction marker
+PASS console logs redact password-like secrets
+PASS console search redacts secret in output
+PASS console execute sensitive history command
+PASS console history
+PASS sensitive command names kept out of CLI history
+PASS files list root
+PASS file list has server.properties
+PASS files list subfolder
+PASS files create
+PASS file create returns entry
+PASS files save
+PASS file save reports bytes
+PASS files read returns content
+PASS files save dry-run
+PASS files diff unified output is empty when equal
+PASS files upload
+PASS file upload returns sha256
+PASS files download
+PASS file download writes bytes and sha
+PASS files rename
+PASS file rename updates path
+PASS files delete needs confirmation
+PASS files delete dry-run
+PASS files delete
+PASS files delete removes both paths
+PASS files read traversal rejected
+PASS files read binary rejected
+PASS schedules create interval
+PASS schedule created with id
+PASS schedules update cron
+PASS schedules get
+PASS schedule cron persisted
+PASS schedules toggle
+PASS schedules toggle back
+PASS schedules create reaction
+PASS reaction task created
+PASS schedules children
+PASS children lists reaction task
+PASS schedules run dry-run
+PASS schedules run needs confirmation
+PASS schedules run
+PASS schedules delete
+PASS schedules list after delete
+PASS schedule deleted
+PASS webhook dry-run redacts URL
+PASS webhook create requires TTY/URL
+PASS webhook created without echoing URL
+PASS webhook list masks URL and never leaks secret
+PASS webhooks get
+PASS webhooks update
+PASS webhooks toggle
+PASS webhooks toggle off
+PASS webhooks delete needs confirmation
+PASS webhooks delete
+PASS users list
+PASS roles list
+PASS roles create
+PASS role created
+PASS roles get
+PASS role get returns server mask
+PASS roles update
+PASS roles servers
+PASS role server mask updated
+PASS roles users
+PASS roles create viewer
+PASS users create viewer
+PASS viewer user created
+PASS users get viewer
+PASS user get returns roles without password
+PASS users permissions self
+PASS users permissions returns counters/limits
+PASS config profile create viewer
+PASS viewer login
+PASS viewer servers list
+PASS viewer permission mask logs only
+PASS viewer can read console logs
+PASS viewer files denied
+PASS viewer start denied
+PASS viewer command execute denied
+PASS viewer moderation denied
+PASS viewer audit denied
+PASS viewer alert settings denied
+PASS passkeys register disabled honest
+PASS passkeys list
+PASS totp enroll
+PASS totp enroll returns setup secret/id once
+PASS totp verify
+PASS totp verify activates and returns one-time recovery codes
+PASS totp list shows metadata only
+PASS totp recovery renew
+PASS totp recovery renew returns new codes
+PASS totp remove
+PASS viewer logout
+PASS profile delete viewer
+PASS users update viewer
+PASS users disable viewer
+PASS users enable viewer
+PASS users delete viewer
+PASS roles delete viewer
+PASS roles delete
+PASS security show
+PASS security show lists metadata
+PASS api keys list
+PASS api keys create
+PASS api key created
+PASS api key issue intentionally shows one-time token
+PASS api key used via MALLARD_TOKEN
+PASS API token authenticates and me works
+PASS API token cannot manage credentials
+PASS issued token never appears in config show
+PASS api keys delete
+PASS api keys list after delete
+PASS api key removed
+PASS backups list
+PASS backup policies listed
+PASS backups verify
+PASS backup verify reports metadata and guidance
+PASS backups policy create
+PASS backup policy created
+PASS backups policy update
+PASS backups run wait
+PASS backup run produced new archive
+PASS backups archives
+PASS new archive listed
+PASS backups download
+PASS backup download writes archive
+PASS backups delete archive
+PASS backup archive deleted
+PASS backups policy delete
+PASS backups list default
+PASS default backup archive exists
+PASS restore refuses running server
+PASS playbook list
+PASS playbooks include creation/diagnostics/moderation/backup/plugins/permissions
+PASS playbook show
+PASS playbook show has ordered commands and safety gates
+PASS playbook verify
+PASS playbook verify checklist passes/warns honestly
+PASS playbook run investigate-lag
+PASS investigate-lag returns findings/actions/report
+PASS playbook run guided create-server
+PASS mutating playbook returns guided steps without auto-executing
+PASS playbook run export-report
+PASS playbook export writes structured report
+PASS plugins list
+PASS plugins list inspects MallardBridge and worlds
+PASS worlds list
+PASS worlds list shows default/size/kind
+PASS plugins backups
+PASS plugins updates
+PASS plugins updates checks installed hashes
+PASS plugins search
+PASS Modrinth search finds LuckPerms
+PASS plugins versions
+PASS Modrinth versions returns compatible jar metadata
+PASS plugins install dry-run
+PASS plugins install needs confirmation
+PASS plugin install refused while server running
+PASS servers stop dry-run names players
+PASS stop plan names server and affected players
+PASS servers stop needs confirmation
+PASS servers stop
+PASS servers wait offline
+PASS server stopped
+PASS backups restore dry-run while stopped
+PASS plugins install real LuckPerms
+PASS plugin installed via CLI with SHA-512 and backup
+PASS plugins list after install
+PASS installed plugin listed
+PASS plugins rollback
+PASS plugins list after rollback
+PASS rollback removes newly installed plugin jar
+PASS servers eula
+PASS EULA accepted and start requested
+PASS servers wait ready after eula
+PASS server ready after EULA start
+PASS servers restart dry-run
+PASS servers restart needs confirmation
+PASS servers restart
+PASS servers wait offline after restart
+PASS servers wait ready after restart
+PASS restart completed and server ready
+PASS servers import archive
+PASS import uploaded archive and created server
+PASS imported status offline
+PASS imported server visible offline
+PASS imported clone
+PASS clone created copy (stopped server)
+PASS delete clone with files
+PASS delete imported needs confirmation
+PASS delete imported with files
+PASS servers list after cleanup
+PASS temp servers cleaned up
+PASS servers delete running safeguard
+PASS servers delete running dry-run
+PASS servers delete --force non-interactive requires confirmation
+PASS final config show remains redacted
+
+TOTAL 370 PASS 370 FAIL 0

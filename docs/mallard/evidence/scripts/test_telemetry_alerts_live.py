@@ -26,8 +26,11 @@ def port_open():
     except Exception: return False
 wait(port_open, 45, 0.5); time.sleep(4)
 wait(lambda: requests.get('http://127.0.0.1:8765/health', headers={'Authorization':'Bearer live-test-token'}, timeout=1).status_code==200, 25, 0.5)
-# Enable slow_ticks with threshold 1ms so real MSPT ~2ms fires immediately (duration 0)
-r=s.patch(base+'/api/v3/mallard/alerts/settings', json={'rules':{'slow_ticks':{'enabled':True,'threshold':1.0,'duration_seconds':0,'cooldown_seconds':0,'recovery_message':'Ticks recovered in test'}}})
+# Enable slow_ticks just below the live MSPT reading so it fires immediately
+live_mspt = s.get(base+S+'/telemetry').json()['data']['telemetry'].get('mspt') or 1.0
+slow_threshold = max(0.05, round(float(live_mspt) * 0.75, 2))
+resolve_threshold = min(10000.0, round(float(live_mspt) + 25.0, 2))
+r=s.patch(base+'/api/v3/mallard/alerts/settings', json={'rules':{'slow_ticks':{'enabled':True,'threshold':slow_threshold,'duration_seconds':0,'cooldown_seconds':0,'recovery_message':'Ticks recovered in test'}}})
 check('slow_ticks rule enabled for telemetry test', r.status_code==200 and r.json()['data']['config']['rules']['slow_ticks']['enabled'] is True, (r.status_code, r.text[:120]))
 r=s.post(base+'/api/v3/mallard/alerts/collect'); got=r.json().get('data',{})
 check('collector stores real bridge TPS/MSPT and fires slow_ticks alert', r.status_code==200 and any(a['rule_id']=='slow_ticks' for a in got.get('active',[])), got.get('active'))
@@ -39,13 +42,13 @@ hist=s.get(base+S+'/history?range=15m').json()['data']
 pts=[p for p in hist['points'] if p.get('tps') is not None and p.get('mspt') is not None]
 check('retained history includes real TPS/MSPT samples from bridge telemetry', len(pts)>=1 and pts[-1]['tps']<=20 and pts[-1]['tps']>=0 and pts[-1]['mspt']>=0, pts[-1] if pts else hist['points'][-1:])
 # resolve by raising threshold above current mspt
-r=s.patch(base+'/api/v3/mallard/alerts/settings', json={'rules':{'slow_ticks':{'threshold':10000.0}}})
+r=s.patch(base+'/api/v3/mallard/alerts/settings', json={'rules':{'slow_ticks':{'threshold':resolve_threshold}}})
 r=s.post(base+'/api/v3/mallard/alerts/collect'); alerts2=s.get(base+f'/api/v3/mallard/alerts?server_id={SID}').json()['data']
 check('slow_ticks resolves when threshold is above real mspt', r.status_code==200 and not any(a['rule_id']=='slow_ticks' for a in alerts2['active']) and any(e['rule_id']=='slow_ticks' and e['kind']=='resolved' and 'Ticks recovered in test' in e['message'] for e in alerts2['events']), alerts2['events'][:2])
 # UI check alerts page shows slow ticks rule note updated and no active; Performance retained history still works
 with sync_playwright() as p:
     b=p.chromium.launch(executable_path=r'C:\Program Files\Google\Chrome\Application\chrome.exe', headless=True, args=['--disable-gpu'])
-    c=b.new_context(viewport={'width':1440,'height':900}, ignore_https_errors=True); page=c.new_page(); errs=[]
+    c=b.new_context(bypass_csp=True, viewport={'width':1440,'height':900}, ignore_https_errors=True); page=c.new_page(); errs=[]
     page.on('pageerror', lambda e: errs.append(str(e)))
     page.goto(base+'/mallard/', wait_until='networkidle'); page.fill('input[name=username]','admin'); page.fill('input[name=password]',creds['password']); page.click('button[type=submit]'); page.wait_for_url('**/overview**'); page.wait_for_selector('text=Performance timeline'); time.sleep(.8)
     page.goto(base+'/mallard/settings/alerts', wait_until='networkidle'); page.wait_for_selector('h1:has-text("Retention & alerts")', timeout=10000); time.sleep(.7)

@@ -12,6 +12,7 @@
     LoaderCircle,
     LockKeyhole,
     Package,
+    Pencil,
     RefreshCw,
     RotateCcw,
     Search,
@@ -281,6 +282,131 @@
     });
   }
 
+  type WorldActionResponse = {
+    action?: string;
+    name?: string;
+    new_name?: string;
+    updated_properties?: boolean;
+    backup?: { filename?: string; size_bytes?: number; created_at?: string } | null;
+  };
+
+  function worldActionBlocked(): boolean {
+    if (busy) return true;
+    if (!canEdit) {
+      toast('Changing worlds requires the Config permission', 'error');
+      return true;
+    }
+    if (running) {
+      toast('Stop the server before changing worlds', 'error');
+      return true;
+    }
+    return false;
+  }
+
+  function backupWorld(world: { folder: string; kind: string; size_bytes: number; file_count: number }) {
+    if (!data || worldActionBlocked()) return;
+    requestConfirm({
+      title: `Back up world ${world.folder}?`,
+      body: 'Mallard creates a zip backup of this world folder in the backend backup directory and leaves the world untouched. The server must be stopped.',
+      target: displayName,
+      detail: `${world.folder} · ${world.kind} · ${bytes(world.size_bytes)} · ${world.file_count} file${world.file_count === 1 ? '' : 's'}`,
+      confirmLabel: 'Back up world',
+      onConfirm: async () => {
+        busy = `world-backup:${world.folder}`;
+        try {
+          const res = await api<WorldActionResponse>(`/servers/${serverId}/worlds/action`, {
+            method: 'POST',
+            body: JSON.stringify({ action: 'backup', name: world.folder })
+          });
+          const filename = res.backup?.filename ?? '';
+          const size = res.backup?.size_bytes !== undefined ? ` (${bytes(res.backup.size_bytes)})` : '';
+          toast(`Backed up world ${world.folder}${filename ? ` · ${filename}${size}` : ''}`, 'success');
+          await load(true);
+          onRefresh();
+        } catch (err) {
+          toast(describeError(err), 'error');
+          throw err;
+        } finally {
+          busy = null;
+        }
+      }
+    });
+  }
+
+  function renameWorld(world: { folder: string; kind: string; size_bytes: number; file_count: number }) {
+    if (!data || worldActionBlocked()) return;
+    requestConfirm({
+      title: `Rename world ${world.folder}?`,
+      body: 'Renames the world folder on disk. If this is the active level-name, server.properties is updated too. The server must be stopped.',
+      target: displayName,
+      detail: `${world.folder} · ${world.kind} · ${bytes(world.size_bytes)} · ${world.file_count} files`,
+      confirmLabel: 'Rename world',
+      input: { label: 'New folder name', placeholder: world.folder, required: true, value: world.folder },
+      onConfirm: async (inputValue) => {
+        const newName = (inputValue ?? '').trim();
+        if (!/^[A-Za-z0-9._-]{1,64}$/.test(newName)) {
+          throw new Error('World folder names may only contain letters, digits, dot, underscore and hyphen (1–64 characters).');
+        }
+        if (newName === '.' || newName === '..') {
+          throw new Error('Enter a valid world folder name.');
+        }
+        if (newName === world.folder) {
+          throw new Error('Enter a different folder name.');
+        }
+        busy = `world-rename:${world.folder}`;
+        try {
+          const res = await api<WorldActionResponse>(`/servers/${serverId}/worlds/action`, {
+            method: 'POST',
+            body: JSON.stringify({ action: 'rename', name: world.folder, new_name: newName })
+          });
+          toast(`Renamed world ${world.folder} to ${newName}${res.updated_properties ? '; server.properties level-name updated' : ''}`, 'success');
+          await load(true);
+          onRefresh();
+        } catch (err) {
+          toast(describeError(err), 'error');
+          throw err;
+        } finally {
+          busy = null;
+        }
+      }
+    });
+  }
+
+  function deleteWorld(world: { folder: string; kind: string; size_bytes: number; file_count: number }) {
+    if (!data || worldActionBlocked()) return;
+    requestConfirm({
+      title: `Delete world ${world.folder}?`,
+      body: 'A recoverable zip backup is created first, then the world folder is permanently removed from the server directory. Type the world folder name to confirm.',
+      target: displayName,
+      detail: `${world.folder} · ${world.kind} · ${bytes(world.size_bytes)} · ${world.file_count} files`,
+      confirmLabel: 'Delete world',
+      tone: 'danger',
+      input: { label: `Type ${world.folder} to confirm`, placeholder: world.folder, required: true, value: '' },
+      onConfirm: async (inputValue) => {
+        const confirmName = (inputValue ?? '').trim();
+        if (confirmName !== world.folder) {
+          throw new Error('World name does not match');
+        }
+        busy = `world-delete:${world.folder}`;
+        try {
+          const res = await api<WorldActionResponse>(`/servers/${serverId}/worlds/action`, {
+            method: 'POST',
+            body: JSON.stringify({ action: 'delete', name: world.folder, confirm_name: confirmName })
+          });
+          const filename = res.backup?.filename;
+          toast(`Deleted world ${world.folder}${filename ? ` (backup: ${filename})` : ''}`, 'success');
+          await load(true);
+          onRefresh();
+        } catch (err) {
+          toast(describeError(err), 'error');
+          throw err;
+        } finally {
+          busy = null;
+        }
+      }
+    });
+  }
+
   function rollbackBackup(backup: PluginBackup) {
     if (!data || busy) return;
     if (running) {
@@ -431,7 +557,7 @@
         <div class="section-head">
           <div>
             <h2><Globe2 size={15} /> Worlds <span class="count-pill">{data.worlds.length}</span></h2>
-            <p class="sub">Folders containing a real <code>level.dat</code>, distinguished from the Java process; sizes are measured on disk. Editing, deletion and world migrations remain in Files/preserved workflows.</p>
+            <p class="sub">Folders containing a real <code>level.dat</code>, distinguished from the Java process; sizes are measured on disk. Rename, back up or delete worlds here; open a world folder in Files to edit individual files. Mutations require Config permission and the server stopped.</p>
           </div>
         </div>
         {#if data.worlds.length === 0}
@@ -439,7 +565,7 @@
         {:else}
           <div class="table-wrap scroll-thin">
             <table class="world-table">
-              <thead><tr><th>World</th><th>Folder</th><th>Kind</th><th>Size</th><th>Files</th><th>level.dat modified</th></tr></thead>
+              <thead><tr><th>World</th><th>Folder</th><th>Kind</th><th>Size</th><th>Files</th><th>level.dat modified</th><th>Actions</th></tr></thead>
               <tbody>
                 {#each data.worlds as world (world.folder)}
                   <tr>
@@ -449,11 +575,24 @@
                     <td class="tabular">{bytes(world.size_bytes)}</td>
                     <td class="tabular">{world.file_count}</td>
                     <td>{formatDateTime(world.level_dat_modified_at)}</td>
+                    <td>
+                      <div class="world-actions">
+                        <button class="btn small" onclick={() => navigate(`/mallard/servers/${serverId}/files?path=${encodeURIComponent(world.folder)}`)} title="Open this world folder in Files"><ExternalLink size={12} /> Files</button>
+                        <button class="btn small" onclick={() => backupWorld(world)} disabled={!canEdit || running || busy !== null} title={!canEdit ? 'Requires Config permission' : running ? 'Stop the server before changing worlds' : 'Back up this world as a zip archive'}><Download size={12} /> Backup</button>
+                        <button class="btn small" onclick={() => renameWorld(world)} disabled={!canEdit || running || busy !== null} title={!canEdit ? 'Requires Config permission' : running ? 'Stop the server before changing worlds' : 'Rename this world folder'}><Pencil size={12} /> Rename</button>
+                        <button class="btn small btn-danger" onclick={() => deleteWorld(world)} disabled={!canEdit || running || busy !== null} title={!canEdit ? 'Requires Config permission' : running ? 'Stop the server before changing worlds' : 'Back up and delete this world'}><Trash2 size={12} /> Delete</button>
+                      </div>
+                    </td>
                   </tr>
                 {/each}
               </tbody>
             </table>
           </div>
+          {#if running}
+            <p class="hint"><Info size={12} /> Stop the server before backing up, renaming or deleting worlds; world folder editing is available in Files.</p>
+          {:else if !canEdit}
+            <p class="hint"><LockKeyhole size={12} /> World mutations require the Config permission; Files opens read-only or per your role.</p>
+          {/if}
         {/if}
       </section>
 
@@ -570,7 +709,7 @@
         {/if}
       </section>
 
-      <p class="footer-note">Plugin jars, worlds and backups are read from the server directory; Mallard never executes plugin code or fakes compatibility. Modrinth is an external third-party service. Backups protect the jar files changed by Mallard operations; take a full server backup for world data before major changes.</p>
+      <p class="footer-note">Plugin jars, worlds and backups are read from the server directory; Mallard never executes plugin code or fakes compatibility. Modrinth is an external third-party service. Plugin jar backups protect the jars changed by install/remove/update under <code>plugins/.mallard-plugin-backups</code>; world backups are zip archives stored in the backend backup directory, and a full server backup is still recommended before major changes.</p>
     {/if}
   </div>
 </div>
@@ -629,6 +768,8 @@
   .world-table tr:last-child td { border-bottom: none; }
   .world-table strong { font-weight: 590; }
   .world-table .mono { font-size: 10.5px; color: var(--muted); }
+  .world-actions { display: flex; align-items: center; flex-wrap: nowrap; gap: 4px; }
+  .world-actions .btn.small { height: 25px; padding: 0 7px; font-size: 11px; }
   .search-form { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
   .search-box { position: relative; display: flex; align-items: center; flex: 1; min-width: 220px; }
   .search-box :global(svg) { position: absolute; left: 9px; color: var(--faint); pointer-events: none; }

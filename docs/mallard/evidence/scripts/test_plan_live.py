@@ -45,7 +45,7 @@ check('Settings integrations reports Plan connected with real API probe', integ[
 
 with sync_playwright() as p:
     b=p.chromium.launch(executable_path=r'C:\Program Files\Google\Chrome\Application\chrome.exe', headless=True, args=['--disable-gpu'])
-    c=b.new_context(viewport={'width':1440,'height':900}, ignore_https_errors=True); page=c.new_page(); errs=[]
+    c=b.new_context(bypass_csp=True, viewport={'width':1440,'height':900}, ignore_https_errors=True); page=c.new_page(); errs=[]
     page.on('pageerror', lambda e: errs.append(str(e)))
     page.goto(base+'/mallard/', wait_until='networkidle'); page.fill('input[name=username]','admin'); page.fill('input[name=password]',creds['password']); page.click('button[type=submit]'); page.wait_for_url('**/overview**'); page.wait_for_selector('text=Performance timeline'); time.sleep(.8)
     page.click('button[aria-label="Toggle color theme"]'); time.sleep(.3)
@@ -65,7 +65,7 @@ with sync_playwright() as p:
     stxt=page.locator('.page').inner_text()
     check('Settings page shows Plan integrated status and real reason', 'Plan · player analytics' in stxt and 'Integrated' in stxt and 'Connected to Plan' in stxt, stxt[:220])
     # viewer sees plan section read-only
-    vc=b.new_context(viewport={'width':1440,'height':900}, ignore_https_errors=True); vp=vc.new_page(); vp.goto(base+'/mallard/login', wait_until='networkidle'); vp.fill('input[name=username]','viewer'); vp.fill('input[name=password]','ViewerPass!123'); vp.click('button[type=submit]'); vp.wait_for_url('**/overview**'); vp.goto(base+f'/mallard/servers/{SID}/players', wait_until='networkidle'); vp.wait_for_selector('.plan-grid', timeout=12000); time.sleep(.5)
+    vc=b.new_context(bypass_csp=True, viewport={'width':1440,'height':900}, ignore_https_errors=True); vp=vc.new_page(); vp.goto(base+'/mallard/login', wait_until='networkidle'); vp.fill('input[name=username]','viewer'); vp.fill('input[name=password]','ViewerPass!123'); vp.click('button[type=submit]'); vp.wait_for_url('**/overview**'); vp.goto(base+f'/mallard/servers/{SID}/players', wait_until='networkidle'); vp.wait_for_selector('.plan-grid', timeout=12000); time.sleep(.5)
     check('Viewer sees Plan analytics read-only without moderation buttons', 'Plan player analytics' in vp.locator('.page').inner_text() and vp.locator('button:has-text("Kick")').count()==0)
     check('no page errors in Plan test', len(errs)==0, errs[:3])
     vc.close(); c.close(); b.close()

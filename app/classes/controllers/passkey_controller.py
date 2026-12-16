@@ -13,6 +13,7 @@ from webauthn import (
 )
 from webauthn.helpers.structs import (
     AuthenticatorSelectionCriteria,
+    AuthenticatorTransport,
     ResidentKeyRequirement,
     UserVerificationRequirement,
     PublicKeyCredentialDescriptor,
@@ -43,7 +44,7 @@ class PasskeyController:
         return base_url.split(":")[0]
 
     def get_rp_name(self):
-        return self.helper.get_setting("passkey_rp_name", "Crafty Controller")
+        return self.helper.get_setting("passkey_rp_name", "Mallard")
 
     def get_origin(self):
         base_url = self.helper.get_setting("base_url", "localhost:8443")
@@ -156,6 +157,27 @@ class PasskeyController:
         )
         return passkey
 
+    @staticmethod
+    def _descriptor_transports(raw_transports):
+        if isinstance(raw_transports, str):
+            if raw_transports in ("", "[]"):
+                return None
+            try:
+                items = json.loads(raw_transports)
+            except Exception:
+                return None
+        elif isinstance(raw_transports, list):
+            items = raw_transports
+        else:
+            return None
+        valid = {transport.value: transport for transport in AuthenticatorTransport}
+        converted = []
+        for item in items:
+            value = getattr(item, "value", item)
+            if isinstance(value, str) and value.lower() in valid:
+                converted.append(valid[value.lower()])
+        return converted or None
+
     def generate_authentication_options(self, username=None):
         allow_credentials = []
         user_obj = None
@@ -172,11 +194,7 @@ class PasskeyController:
                 allow_credentials = [
                     PublicKeyCredentialDescriptor(
                         id=pk.credential_id,
-                        transports=(
-                            json.loads(pk.transports)
-                            if pk.transports and pk.transports not in ("", "[]")
-                            else None
-                        ),
+                        transports=self._descriptor_transports(pk.transports),
                     )
                     for pk in existing_passkeys
                 ]

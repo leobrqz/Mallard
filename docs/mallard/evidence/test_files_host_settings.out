@@ -7,10 +7,10 @@ PASS viewer file create rejected 403 :: 403
 PASS Host page shows machine host metrics and Java process section
 PASS Host page builds live CPU sparkline samples
 PASS Host page distinguishes Java process from host
-PASS Host endpoint returns real psutil counters :: {'mem_percent': 58.4, 'disk_free': 69944655872, 'uptime_seconds': 2526211}
+PASS Host endpoint returns real psutil counters :: {'mem_percent': 57.9, 'disk_free': 70086590464, 'uptime_seconds': 2554973}
 PASS Files page lists real server directory :: ['cache', 'config', 'libraries', 'logs', 'plugins', 'versions', 'world', 'world_nether', 'world_the_end', '.crafty']
 PASS Files editor loads real server.properties text :: #Minecraft server properties
-#Tue Dec 15 16:40:41 BRT 2026
+#Wed Dec 16 00:41:23 BRT 2026
 accepts-transfers=fal
 PASS Files editor marks unsaved changes
 PASS Files save writes to disk via backend
@@ -22,9 +22,11 @@ PASS Files delete removes upload-test.txt
 PASS Files folder navigation updates breadcrumb :: Survival
 plugins
 PASS Settings shows account, theme and permissions sections :: Settings
-Local build · 4.11.1
+Local build Â· 4.11.1
 
-Appearance, account, per-server permissions, preserved OpenMetrics and integration status
+Appearance, account, per-server permissions, OpenMetrics and integration status
+
+Appearan
 PASS Settings lists OpenMetrics endpoints and integration statuses
 PASS Settings shows honest Plan not connected and real spark integrated status
 PASS Settings theme switch sets light theme

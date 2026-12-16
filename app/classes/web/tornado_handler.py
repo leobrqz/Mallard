@@ -6,7 +6,6 @@ import logging
 import tornado.web
 import tornado.ioloop
 import tornado.log
-import tornado.template
 import tornado.escape
 import tornado.locale
 import tornado.httpserver
@@ -16,16 +15,12 @@ from app.classes.shared.console import Console
 from app.classes.helpers.helpers import Helpers
 from app.classes.helpers.file_helpers import FileHelpers
 from app.classes.shared.main_controller import Controller
-from app.classes.web.public_handler import PublicHandler
-from app.classes.web.panel_handler import PanelHandler
-from app.classes.web.default_handler import DefaultHandler
+from app.classes.web.default_handler import DefaultHandler, FallbackHandler
 from app.classes.web.routes.api.api_handlers import api_handlers
 from app.classes.web.routes.metrics.metrics_handlers import metrics_handlers
 from app.classes.web.mallard_handlers import mallard_handlers
-from app.classes.web.server_handler import ServerHandler
 from app.classes.web.websocket_handler import WebSocketHandler
 from app.classes.web.static_handler import CustomStaticHandler
-from app.classes.web.status_handler import StatusHandler
 
 logger = logging.getLogger(__name__)
 
@@ -124,8 +119,6 @@ class Webserver:
 
         asyncio.set_event_loop(asyncio.new_event_loop())
 
-        tornado.template.Loader(".")
-
         # TODO: Remove because we don't and won't use
         tornado.locale.set_default_locale("en_EN")
 
@@ -138,35 +131,44 @@ class Webserver:
         }
         handlers = [
             (r"/", DefaultHandler, handler_args),
-            (r"/panel/(.*)", PanelHandler, handler_args),
-            (r"/server/(.*)", ServerHandler, handler_args),
             (r"/ws", WebSocketHandler, handler_args),
-            (r"/status", StatusHandler, handler_args),
             # API Routes V2
             *api_handlers(handler_args),
             # API Routes OpenMetrics
             *metrics_handlers(handler_args),
             # Mallard product slice (page, API and live log socket)
             *mallard_handlers(handler_args),
-            # Using this one at the end
-            # to catch all the other requests to Public Handler
-            (r"/(.*)", PublicHandler, handler_args),
+            # Catch-all for unmatched legacy and unknown routes
+            (r"/(.*)", FallbackHandler, handler_args),
         ]
 
         app = tornado.web.Application(
             handlers,
-            template_path=os.path.join(self.helper.webroot, "templates"),
             static_path=os.path.join(self.helper.webroot, "static"),
             debug=debug_errors,
             cookie_secret=cookie_secret,
             xsrf_cookies=True,
             autoreload=False,
             log_function=self.log_function,
-            login_url="/login",
-            default_handler_class=PublicHandler,
+            login_url="/mallard/login",
+            default_handler_class=FallbackHandler,
             static_handler_class=CustomStaticHandler,
             serve_traceback=debug_errors,
         )
+        # Start the shared live-statistics cache and background retention
+        # collector at web-server boot so the first UI/API request reads warm
+        # snapshots and history/alerts keep collecting without a browser open.
+        try:
+            from app.classes.mallard.bridge import get_bridge_provider
+            from app.classes.mallard.live_cache import get_live_cache
+            from app.classes.mallard.monitoring import get_collector
+
+            get_live_cache(self.controller, self.controller.project_root)
+            get_collector(self.controller, self.helper, self.controller.project_root)
+            get_bridge_provider()
+        except Exception as exc:  # pragma: no cover - defensive startup guard
+            logger.debug("Mallard background services did not start yet: %s", exc)
+
         self.https_server = tornado.httpserver.HTTPServer(app, ssl_options=cert_objects)
         self.https_server.listen(https_port)
 

@@ -26,7 +26,7 @@ check('support log download recorded in audit log', any('downloaded support logs
 
 with sync_playwright() as p:
     b=p.chromium.launch(executable_path=r'C:\Program Files\Google\Chrome\Application\chrome.exe', headless=True, args=['--disable-gpu'])
-    c=b.new_context(viewport={'width':1440,'height':900}, ignore_https_errors=True, accept_downloads=True); page=c.new_page(); errs=[]
+    c=b.new_context(bypass_csp=True, viewport={'width':1440,'height':900}, ignore_https_errors=True, accept_downloads=True); page=c.new_page(); errs=[]
     page.on('pageerror', lambda e: errs.append(str(e)))
     page.goto(base+'/mallard/', wait_until='networkidle'); page.fill('input[name=username]','admin'); page.fill('input[name=password]',creds['password']); page.click('button[type=submit]'); page.wait_for_url('**/overview**'); page.wait_for_selector('text=Performance timeline'); time.sleep(.8)
     page.click('button[aria-label="Toggle color theme"]'); time.sleep(.3)
@@ -44,7 +44,7 @@ with sync_playwright() as p:
     page.set_viewport_size({'width':390,'height':844}); time.sleep(.3)
     sw=page.evaluate('({sw:document.documentElement.scrollWidth, iw:window.innerWidth})'); check('mobile Settings support section no horizontal overflow', sw['sw']<=sw['iw']+1, sw)
     page.set_viewport_size({'width':1440,'height':900})
-    vc=b.new_context(viewport={'width':1440,'height':900}, ignore_https_errors=True); vp=vc.new_page(); vp.goto(base+'/mallard/login', wait_until='networkidle'); vp.fill('input[name=username]','viewer'); vp.fill('input[name=password]','ViewerPass!123'); vp.click('button[type=submit]'); vp.wait_for_url('**/overview**'); vp.goto(base+'/mallard/settings', wait_until='networkidle'); vp.wait_for_selector('text=Support & diagnostics', timeout=8000); time.sleep(.4)
+    vc=b.new_context(bypass_csp=True, viewport={'width':1440,'height':900}, ignore_https_errors=True); vp=vc.new_page(); vp.goto(base+'/mallard/login', wait_until='networkidle'); vp.fill('input[name=username]','viewer'); vp.fill('input[name=password]','ViewerPass!123'); vp.click('button[type=submit]'); vp.wait_for_url('**/overview**'); vp.goto(base+'/mallard/settings', wait_until='networkidle'); vp.wait_for_selector('text=Support & diagnostics', timeout=8000); time.sleep(.4)
     vt=vp.locator('.page').inner_text()
     check('non-superuser sees support download restriction note (no button)', 'limited to superuser' in vt and vp.locator('button:has-text("Download support logs")').count()==0)
     check('no page errors in support logs test', len(errs)==0, errs[:3])

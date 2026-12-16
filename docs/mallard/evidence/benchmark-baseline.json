@@ -1,0 +1,78 @@
+{
+  "api": {
+    "me": {
+      "p50_ms": 9.0,
+      "p95_ms": 10.19,
+      "min_ms": 8.2,
+      "max_ms": 533.77
+    },
+    "overview_1h": {
+      "p50_ms": 24.73,
+      "p95_ms": 25.88,
+      "min_ms": 23.82,
+      "max_ms": 27.17
+    },
+    "console_context": {
+      "p50_ms": 15.44,
+      "p95_ms": 16.91,
+      "min_ms": 14.26,
+      "max_ms": 18.66
+    },
+    "console_logs_limit200": {
+      "p50_ms": 5.42,
+      "p95_ms": 6.46,
+      "min_ms": 5.04,
+      "max_ms": 7.77
+    }
+  },
+  "processes": [
+    [
+      "crafty_backend",
+      53096,
+      4.1,
+      0.8
+    ],
+    [
+      "crafty_backend",
+      55056,
+      88.6,
+      69.7
+    ],
+    [
+      "paper_server_java",
+      57040,
+      866.9,
+      null
+    ]
+  ],
+  "host_stats": {
+    "id": 234,
+    "time": "2026-12-15T14:33:22.079158",
+    "boot_time": "2026-11-16 13:58:43.071086+00:00",
+    "cpu_usage": 1.72,
+    "cpu_cores": 6,
+    "cpu_cur_freq": 2904.0,
+    "cpu_max_freq": 2904.0,
+    "mem_percent": 57.3,
+    "mem_usage": "18.3GB",
+    "mem_total": "31.9GB",
+    "disk_json": "[]"
+  },
+  "login_page_load_ms": 695.5,
+  "login_to_overview_usable_ms": 788.4,
+  "autocomplete_input_to_next_paint_2raf_ms": {
+    "n": 29,
+    "p50": 33.3,
+    "p95": 33.9,
+    "max": 34.1
+  },
+  "console_navigation_transfer": {
+    "count": 4,
+    "transferKB": 0
+  },
+  "bundle_kb": {
+    "index-COwJ9GBD.js": 302.0,
+    "index-DJIxP01U.css": 119.0
+  },
+  "bundle_total_kb": 1194.6
+}

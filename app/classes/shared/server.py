@@ -50,7 +50,7 @@ with redirect_stderr(NullWriter()):
 
 logger = logging.getLogger(__name__)
 SUCCESSMSG = "SUCCESS! Forge install completed"
-SERVER_DETAIL_URL = "/panel/server_detail"
+SERVER_DETAIL_URL = "/mallard/servers"
 EULA_FILE = "eula.txt"
 
 
@@ -822,7 +822,7 @@ class ServerInstance:
         )
 
         match HelperServers.get_server_type_by_id(self.server_id):
-            case "minecraft-java" | "hytale":
+            case "minecraft-java" | "hytale" | "custom":
                 self.do_generic_start(user_id, user_lang)
             case "minecraft-bedrock":
                 self.do_minecraft_bedrock_start(user_id, user_lang)
@@ -1336,8 +1336,8 @@ class ServerInstance:
         if conf["backup_type"] == "snapshot":
             size = 0
             url = (
-                f"https://{base_url}/panel/edit_backup?"
-                f"id={self.server_id}&backup_id={backup_id}"
+                f"https://{base_url}/mallard/servers/"
+                f"{self.server_id}/backups"
             )
         backup_status = json.loads(
             HelpersManagement.get_backup_config(backup_id)["status"]
@@ -1512,7 +1512,7 @@ class ServerInstance:
                     },
                 )
                 WebSocketManager().broadcast_user_page(
-                    user, "/panel/dashboard", "send_start_reload", {}
+                    user, "/mallard/servers", "send_start_reload", {}
                 )
             self.management_helper.add_to_audit_log_raw(
                 "Alert",
@@ -1568,7 +1568,7 @@ class ServerInstance:
         server_type = HelperServers.get_server_type_by_id(self.server_id)
         # lets download the files
         match server_type:
-            case "minecraft-java":
+            case "minecraft-java" | "custom":
                 downloaded = self.update_manager.update_mc_java(
                     current_executable, self.settings["executable_update_url"]
                 )
@@ -1682,7 +1682,7 @@ class ServerInstance:
             if len(servers_ping) > 0:
                 try:
                     WebSocketManager().broadcast_page(
-                        "/panel/dashboard", "update_server_status", servers_ping
+                        "/mallard/servers", "update_server_status", servers_ping
                     )
                 except RuntimeError:
                     Console.critical("Can't broadcast server status to websocket")

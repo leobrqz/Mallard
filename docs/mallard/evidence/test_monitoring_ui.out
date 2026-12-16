@@ -1,0 +1,80 @@
+PASS disposable server accepts a console command for correlation logs
+PASS history API exposes extended series, events and collection metadata :: ['bucket_seconds', 'events', 'from', 'last_collected', 'newest_sample', 'oldest_sample', 'points', 'range', 'retention_days', 'sample_interval_seconds', 'samples', 'series_sources', 'source', 'stale', 'to']
+PASS history custom range validation rejects inverted window
+PASS history custom range rejects non-integer params
+PASS manual collector runs succeed
+PASS host history returns CPU/memory/disk and disk/network rate series :: {'t': '2026-12-16T00:36:00', 'ts': 1797392160, 'cpu': 17.05, 'mem_percent': 56.7, 'disk_free_percent': 13.8, 'disk_free_bytes': 70383046656, 'disk_read_bps': 0.0, 'disk_write_bps': 244845.4, 'net_sent_bps': 1045804.1, 'net_recv_bps': 17343.2, 'samples': 2}
+PASS host history exposes last collected/staleness metadata
+PASS host history rejects invalid range
+PASS host history rejects invalid custom range
+PASS correlation API returns nearest sample, alerts and nearby console lines :: {'sample': True, 'lines': 54}
+PASS correlation validates timestamp and window
+PASS alert rules include low_tps with honest telemetry description :: {'label': 'Low TPS', 'description': 'Server 1-minute TPS is at or below the threshold. Uses live Mallard Bridge Paper telemetry when available; waits honestly without fabricating values when telemetry is unavailable.', 'enabled': False, 'threshold': 15.0, 'unit': 'tps', 'duration_seconds': 0, 'cooldown_seconds': 0, 'recovery_message': 'Tick rate recovered above the threshold.'}
+PASS invalid low_tps threshold 0 rejected 400 :: 400
+PASS invalid low_tps threshold -2 rejected 400 :: 400
+PASS invalid low_tps threshold 25 rejected 400 :: 400
+PASS invalid low_tps threshold 'x' rejected 400 :: 400
+PASS low_tps rule can be enabled
+PASS low_tps waits honestly without bridge telemetry (does not fire or fabricate) :: []
+PASS temporary no-logs user created for correlation permission test :: (200, 201)
+PASS correlation with server access but no Logs/Terminal permission omits console lines :: {'logs_allowed': False, 'lines': 0}
+PASS Performance retained chart exposes 4 chart modes and 6 standard ranges
+PASS Performance custom range applies and persists in URL :: Retained history · Mallard store
+
+Separate bounded SQLite metrics store with 15m, 1h, 6h, 24h, 7d and 30d ranges plus a custom window. Older ranges average into buckets; missing samples stay as gaps, 
+PASS Performance custom range survives reload
+PASS Performance Paper ticks mode activates
+PASS Performance JVM mode activates
+PASS clicking the retained chart opens the Event correlation panel :: https://127.0.0.1:8443/mallard/servers/6063880d-1ff5-4616-95ac-601fd7c190da/performance?hspan=custom&hfrom=1797388560&hto=1797392280&spike=1797392160
+PASS correlation panel renders metrics snapshot, alerts and console lines :: Event correlation
+
+Spike 16 Dec, 00:36:15 · ±60s window · nearest retained sample, alerts and nearby console lines
+
+Nearest sample
+16 Dec, 00:36:04 · 11s from spike
+Process CPU
+2.1%
+Process memory
+3.0%
+Players online
+0 /
+PASS correlation panel includes the nearby real console line :: onitor-ui-1797392137
+00:35:59
+INFO
+[00:35:59] [Server thread/INFO]: [Not Secure] [Server] monitor-correlation-1797392159
+00:36:14
+INFO
+[00:36:14] [Server thread/INFO]: [Not Secure] [Server] monitor-ui-1797392174
+Start spark profile
+Open console
+Clear selection
+PASS correlation panel offers spark start, console and clear actions
+PASS clearing correlation selection removes the panel and URL spike :: https://127.0.0.1:8443/mallard/servers/6063880d-1ff5-4616-95ac-601fd7c190da/performance?hspan=1h
+PASS Host page renders retained history with modes and range tabs
+PASS Host history chart renders canvas
+PASS Host Disk I/O history mode activates
+PASS Host Network history mode activates
+PASS Host custom history range applies and persists in URL :: 47 buckets from 56 samples · custom (15 Dec, 23:36:00 → 16 Dec, 00:38:00) · bucket 15s · source: Mallard retention store
+· last collected 16s ago
+PASS Host history notes include oldest/newest samples and gaps wording
+PASS Alerts page shows all six rules including Low TPS honest telemetry note :: Retention & alerts
+Superuser
+274 host · 274 server samples
+
+Bounded local metric retention in a separate SQLite store, configurable alert rules with minimum dur
+PASS mobile Performance + correlation no horizontal overflow :: {'sw': 390, 'iw': 390}
+PASS mobile Host history no horizontal overflow :: {'sw': 390, 'iw': 390}
+PASS no page errors in monitoring UI test :: []
+PASS correlation UI explains Logs permission requirement for no-logs role :: Event correlation
+
+Spike 16 Dec, 00:36:15 · ±60s window · nearest retained sample, alerts and nearby console lines
+
+Nearest sample
+16 Dec, 00:36:04 · 11s from spike
+Process CPU
+2.1%
+Process memory
+3.0
+PASS no page errors for no-logs user :: []
+
+TOTAL 42 PASS 42 FAIL 0

@@ -5,7 +5,7 @@ import peewee
 def migrate(migrator, database, **kwargs):
     migrator.add_columns(
         "users",
-        pfp=peewee.CharField(default="/static/assets/images/faces-clipart/pic-3.png"),
+        pfp=peewee.CharField(default="/static/mallard/favicon.svg"),
     )
     """
     Write your migrations here.

@@ -1,18 +1,18 @@
 PASS unauth support logs rejected 403 :: 403
 PASS viewer support logs rejected 403 :: 403
-PASS admin support logs returns zip download :: (200, 'attachment; filename="mallard-support-logs-20261215-162358.zip"', 278069)
-PASS support archive bounded size :: 278069
+PASS admin support logs returns zip download :: (200, 'attachment; filename="mallard-support-logs-20261216-004655.zip"', 545798)
+PASS support archive bounded size :: 545798
 PASS archive includes runtime summary and thread dump :: ['crafty_sys_info.txt', 'crafty_thread_dump.txt', 'logs/audit.log', 'logs/auth.log', 'logs/auth_tracker.log', 'logs/cmd_queue.log', 'logs/commander.log', 'logs/schedule.log', 'logs/session.log', 'logs/tornado-access.log', 'server/Survival/latest.log']
 PASS summary includes real Crafty version, OS and privacy note :: Mallard support logs
 Crafty 4.11.1
 OS: Windows Windows-11-10.0.26200-SP0
-Created: 2026-12-15T16:23:58
+Created: 2026-12-16T00:46:55
 Note: log files are tailed to bounded sizes; configuration
 PASS archive includes bounded Crafty and server log tails :: ['logs/audit.log', 'logs/auth.log', 'logs/auth_tracker.log', 'logs/cmd_queue.log', 'logs/commander.log', 'logs/schedule.log', 'logs/session.log', 'logs/tornado-access.log']
 PASS archive excludes credentials/tokens and config secret files
-PASS support log download recorded in audit log :: [{'level': 'INFO', 'time': '2026-12-15 16:23:58,298', 'log_msg': 'downloaded support logs (11 files, 278069 bytes) via Mallard', 'user_name': 'admin', 'user_id': 1, 'server_id': None, 'source_ip': '127.0.0.1'}]
+PASS support log download recorded in audit log :: [{'level': 'INFO', 'time': '2026-12-16 00:46:55,793', 'log_msg': 'downloaded support logs (11 files, 545798 bytes) via Mallard', 'user_name': 'admin', 'user_id': 1, 'server_id': None, 'source_ip': '127.0.0.1'}]
 PASS Settings shows Support & diagnostics superuser action
-PASS UI download yields real zip archive with same structure :: ('mallard-support-logs-20261215-162405.zip', 11)
+PASS UI download yields real zip archive with same structure :: ('mallard-support-logs-20261216-004700.zip', 11)
 PASS mobile Settings support section no horizontal overflow :: {'sw': 390, 'iw': 390}
 PASS non-superuser sees support download restriction note (no button)
 PASS no page errors in support logs test

@@ -5,7 +5,7 @@
 Loading svelte-check in workspace: c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend
 Getting Svelte diagnostics...
 
-c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\Shell.svelte[39m:168:5
+c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\Shell.svelte[39m:214:5
 [33mWarn[39m: `<nav>` will be treated as an HTML element unless it begins with a capital letter
 https://svelte.dev/e/component_name_lowercase (svelte)
 [36m
@@ -27,64 +27,86 @@ https://svelte.dev/e/component_name_lowercase (svelte)
         <Gauge size={15} />
         <span>Performance</span>
       </button>
+      <button class="nav-item" class:active={page === 'host'} disabled={!activeServer} onclick={() => go('host')}>
+        <Cpu size={15} />
+        <span>Host</span>
+      </button>
       <button class="nav-item" class:active={page === 'backups'} disabled={!activeServer} onclick={() => go('backups')}>
         <Archive size={15} />
         <span>Backups</span>
       </button>
-
-      {#if activeServer}
-        <div class="section-label second">Crafty tools</div>
-        <button class="nav-item sub" onclick={() => legacyLink('/panel/server_files')}>
-          <FileText size={14} />
-          <span>Files</span>
-        </button>
-        <button class="nav-item sub" onclick={() => legacyLink('/panel/server_schedules')}>
-          <CalendarClock size={14} />
-          <span>Schedules</span>
-        </button>
-        <a class="nav-item sub" href="/panel/dashboard">
-          <Server size={14} />
-          <span>Crafty panel</span>
-        </a>
-      {/if}
+      <button class="nav-item" class:active={page === 'files'} disabled={!activeServer} onclick={() => go('files')}>
+        <FolderOpen size={15} />
+        <span>Files</span>
+      </button>
+      <button class="nav-item" class:active={page === 'plugins'} disabled={!activeServer} onclick={() => go('plugins')}>
+        <Package size={15} />
+        <span>Plugins</span>
+      </button>
+      <button class="nav-item" class:active={page === 'schedules'} disabled={!activeServer} onclick={() => go('schedules')}>
+        <CalendarClock size={15} />
+        <span>Schedules</span>
+      </button>
+      <button class="nav-item" class:active={page === 'config' || page === 'update'} disabled={!activeServer} onclick={() => go('config')}>
+        <SettingsIcon size={15} />
+        <span>Config</span>
+      </button>
+      <button class="nav-item" class:active={page === 'webhooks'} disabled={!activeServer} onclick={() => go('webhooks')}>
+        <Webhook size={15} />
+        <span>Webhooks</span>
+      </button>
     </nav>[36m[39m
 
-c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\Shell.svelte[39m:706:3
+c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\Shell.svelte[39m:418:3
+[33mWarn[39m: Unused CSS selector ".section-label.second"
+https://svelte.dev/e/css_unused_selector (svelte)
+[36m  }
+  [35m.section-label.second[36m {
+    margin-top: 16px;[39m
+
+c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\Shell.svelte[39m:781:3
 [33mWarn[39m: Unused CSS selector ".muted"
 https://svelte.dev/e/css_unused_selector (svelte)
 [36m  }
   [35m.muted[36m {
     color: var(--muted);[39m
 
-c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\Shell.svelte[39m:709:3
+c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\Shell.svelte[39m:784:3
 [33mWarn[39m: Unused CSS selector ".hide-mobile"
 https://svelte.dev/e/css_unused_selector (svelte)
 [36m  }
   [35m.hide-mobile[36m {
     display: block;[39m
 
-c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\Shell.svelte[39m:755:5
+c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\Shell.svelte[39m:830:5
 [33mWarn[39m: Unused CSS selector ".hide-mobile"
 https://svelte.dev/e/css_unused_selector (svelte)
 [36m    }
     [35m.hide-mobile[36m {
       display: none;[39m
 
-c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\Login.svelte[39m:371:3
+c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\Login.svelte[39m:490:3
 [33mWarn[39m: Unused CSS selector ".spin"
 https://svelte.dev/e/css_unused_selector (svelte)
 [36m  }
   [35m.spin[36m {
     animation: spin 900ms linear infinite;[39m
 
-c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\Overview.svelte[39m:1051:3
+c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\ConfirmDialog.svelte[39m:144:3
 [33mWarn[39m: Unused CSS selector ".spin"
 https://svelte.dev/e/css_unused_selector (svelte)
 [36m  }
   [35m.spin[36m {
     animation: spin 900ms linear infinite;[39m
 
-c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\Console.svelte[39m:955:9
+c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\Overview.svelte[39m:1114:3
+[33mWarn[39m: Unused CSS selector ".spin"
+https://svelte.dev/e/css_unused_selector (svelte)
+[36m  }
+  [35m.spin[36m {
+    animation: spin 900ms linear infinite;[39m
+
+c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\Console.svelte[39m:965:9
 [33mWarn[39m: noninteractive element cannot have nonnegative tabIndex value
 https://svelte.dev/e/a11y_no_noninteractive_tabindex (svelte)
 [36m      {:else}
@@ -111,41 +133,112 @@ https://svelte.dev/e/a11y_no_noninteractive_tabindex (svelte)
         </div>[36m
         {#if paused}[39m
 
-c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\Console.svelte[39m:1914:5
+c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\Console.svelte[39m:1924:5
 [33mWarn[39m: Unused CSS selector ".toolbar-actions .btn span"
 https://svelte.dev/e/css_unused_selector (svelte)
 [36m    }
     [35m.toolbar-actions .btn span[36m {
       display: none;[39m
 
-c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\CommandPalette.svelte[39m:721:3
+c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\Players.svelte[39m:495:17
+[33mWarn[39m: `<button>` cannot have role 'listitem'
+https://svelte.dev/e/a11y_no_interactive_element_to_noninteractive_role (svelte)
+[36m              {#each profiles as prof (prof.name)}
+                [35m<button class="profile-row" class:active={selectedProfile?.name === prof.name} onclick={() => selectProfile(prof.name)} role="listitem">
+                  <span class="player-avatar">
+                    {#if !avatarBroken(prof.name)}
+                      <img src={`https://mc-heads.net/avatar/${encodeURIComponent(prof.name)}/64`} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={() => markAvatarBroken(prof.name)} />
+                    {:else}{initials(prof.name)}{/if}
+                  </span>
+                  <span class="profile-row-main">
+                    <strong>{prof.name}</strong>
+                    <small>
+                      {#if prof.online}<span class="online-pill"><span class="dot"></span> Online</span>{:else}Offline{/if}
+                      {#if prof.op} · Operator{/if}
+                      {#if prof.banned} · Banned{/if}
+                      · {formatDuration(prof.playtime_seconds)} recorded
+                    </small>
+                  </span>
+                </button>[36m
+              {/each}[39m
+
+c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\Files.svelte[39m:532:3
+[33mWarn[39m: Unused CSS selector ".up-icon"
+https://svelte.dev/e/css_unused_selector (svelte)
+[36m  .up-btn { flex: none; width: 24px; height: 24px; }
+  [35m.up-icon[36m { transform: rotate(-90deg); }
+  .crumb { display: inline-flex; align-items: center; gap: 4px; flex: none; padding: 3px 6px; border: none; border-radius: 5px; background: transparent; color: var(--muted); font-size: 11.5px; font-weight: 550; white-space: nowrap; }[39m
+
+c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\Files.svelte[39m:536:3
+[33mWarn[39m: Unused CSS selector ".crumb-sep"
+https://svelte.dev/e/css_unused_selector (svelte)
+[36m  .crumb.current { color: var(--text); cursor: default; }
+  [35m.crumb-sep[36m { color: var(--faint); flex: none; }
+  .entry-list { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -4px; padding: 0 0 12px; display: grid; align-content: start; gap: 1px; }[39m
+
+c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\Plugins.svelte[39m:730:28
+[33mWarn[39m: Unused CSS selector ".desc code"
+https://svelte.dev/e/css_unused_selector (svelte)
+[36m  .banner.warn :global(svg) { color: var(--warning); }
+  .banner code, .sub code, [35m.desc code[36m, .footer-note code { font-family: var(--font-mono); font-size: 10.5px; }
+  .section { padding-bottom: 20px; margin-bottom: 18px; border-bottom: 1px solid var(--border); }[39m
+
+c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\Schedules.svelte[39m:614:22
+[33mWarn[39m: Unused CSS selector ".hint-text code"
+https://svelte.dev/e/css_unused_selector (svelte)
+[36m  .field small, .hint-text { color: var(--faint); font-size: 10.5px; font-weight: 450; line-height: 1.45; }
+  .field small code, [35m.hint-text code[36m { font-family: var(--font-mono); color: var(--muted); }
+  .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }[39m
+
+c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\Update.svelte[39m:561:17
+[33mWarn[39m: Unused CSS selector ".hint code"
+https://svelte.dev/e/css_unused_selector (svelte)
+[36m  .banner.neutral { border-color: var(--border); background: var(--bg-elevated); color: var(--muted); }
+  .banner code, [35m.hint code[36m, .footer-note code, p.sub code { font-family: var(--font-mono); font-size: 10.5px; color: var(--muted); }
+  .summary-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 12px; margin-bottom: 12px; }[39m
+
+c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\Security.svelte[39m:805:17
+[33mWarn[39m: Unused CSS selector ".field select"
+https://svelte.dev/e/css_unused_selector (svelte)
+[36m  .field { display: grid; gap: 5px; font-size: 12px; font-weight: 560; color: var(--text-soft); }
+  .field input, [35m.field select[36m { width: 100%; height: 34px; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 6px; color: var(--text); padding: 0 9px; font-size: 12.5px; outline: none; }
+  .field input:focus, .field select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }[39m
+
+c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\Security.svelte[39m:806:23
+[33mWarn[39m: Unused CSS selector ".field select:focus"
+https://svelte.dev/e/css_unused_selector (svelte)
+[36m  .field input, .field select { width: 100%; height: 34px; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 6px; color: var(--text); padding: 0 9px; font-size: 12.5px; outline: none; }
+  .field input:focus, [35m.field select:focus[36m { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .field input:disabled { opacity: 0.6; }[39m
+
+c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\Alerts.svelte[39m:462:17
+[33mWarn[39m: Unused CSS selector ".field select"
+https://svelte.dev/e/css_unused_selector (svelte)
+[36m  .field { display: grid; gap: 5px; font-size: 12px; font-weight: 560; color: var(--text-soft); }
+  .field input, [35m.field select[36m { width: 100%; height: 34px; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 6px; color: var(--text); padding: 0 9px; font-size: 12.5px; outline: none; }
+  .field input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }[39m
+
+c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\Settings.svelte[39m:450:3
+[33mWarn[39m: Unused CSS selector ".check"
+https://svelte.dev/e/css_unused_selector (svelte)
+[36m  .theme-copy small { color: var(--muted); font-size: 10.5px; }
+  [35m.check[36m { color: var(--accent-bright); flex: none; }
+  .hint { display: flex; align-items: flex-start; gap: 6px; margin: 10px 0 0; color: var(--faint); font-size: 11px; line-height: 1.45; }[39m
+
+c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\CommandPalette.svelte[39m:844:3
 [33mWarn[39m: Unused CSS selector ".search-icon"
 https://svelte.dev/e/css_unused_selector (svelte)
 [36m  }
   [35m.search-icon[36m {
     color: var(--muted);[39m
 
-c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\CommandPalette.svelte[39m:839:3
+c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\CommandPalette.svelte[39m:962:3
 [33mWarn[39m: Unused CSS selector ".row-enter"
 https://svelte.dev/e/css_unused_selector (svelte)
 [36m  }
   [35m.row-enter[36m {
     color: var(--accent-bright);[39m
 
-c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\components\ConfirmDialog.svelte[39m:144:3
-[33mWarn[39m: Unused CSS selector ".spin"
-https://svelte.dev/e/css_unused_selector (svelte)
-[36m  }
-  [35m.spin[36m {
-    animation: spin 900ms linear infinite;[39m
-
-c:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\mallard\frontend\[32msrc\App.svelte[39m:278:3
-[33mWarn[39m: Unused CSS selector ".spin"
-https://svelte.dev/e/css_unused_selector (svelte)
-[36m  }
-  [35m.spin[36m {
-    animation: spin 900ms linear infinite;[39m
-
 ====================================
-[33msvelte-check found 0 errors and 12 warnings in 7 files
+[33msvelte-check found 0 errors and 22 warnings in 14 files
 [39m

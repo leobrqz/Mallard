@@ -533,6 +533,16 @@
           scheduleStatusRefresh();
         } else if (message.event === 'ready') {
           scheduleStatusRefresh();
+        } else if (message.event === 'permissions_changed') {
+          // Role/permission change invalidated this live stream: stop using
+          // stale context, refresh account permissions and reconnect only if
+          // the backend still authorizes the current role.
+          wsState = 'denied';
+          cleanupSocket();
+          ctx = null;
+          bridgeSuggestions = [];
+          bridgeState = 'idle';
+          void Promise.resolve(onRefresh()).then(() => loadContext());
         }
       } catch {
         // ignore malformed frame

@@ -1,98 +1,13 @@
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.33s
-     Running unittests src\lib.rs (target\debug\deps\mallard_tray-e5de3aa04e0c33f2.exe)
 
 running 81 tests
-test alerts::tests::first_observation_is_baseline_only ... ok
-test alerts::tests::dialog_text_formats_active_and_recent_events ... ok
-test alerts::tests::active_alerts_cover_panel_and_game_problems_honestly ... ok
-test alerts::tests::healthy_snapshot_has_no_active_alerts ... ok
-test alerts::tests::event_capacity_drops_oldest ... ok
-test alerts::tests::dialog_text_handles_empty_states ... ok
-test alerts::tests::menu_label_reflects_active_count ... ok
-test alerts::tests::panel_outage_and_recovery_are_logged_once ... ok
-test alerts::tests::server_transitions_are_logged ... ok
-test alerts::tests::token_issue_transitions_are_logged ... ok
-test api::tests::invalid_panel_payload_is_unreachable_not_online ... ok
-test api::tests::no_token_reports_panel_online_and_game_unknown_without_game_requests ... ok
-test api::tests::panel_http_error_is_unreachable ... ok
-test api::tests::empty_server_list_reports_no_servers ... ok
-test api::tests::rejected_token_reports_unknown_game ... ok
-test api::tests::fetches_panel_then_servers_and_stats_with_bearer_token ... ok
-test branding::tests::icon_contains_emerald_head_amber_bill_and_pale_body ... ok
-test api::tests::server_list_http_error_is_request_failed ... ok
-test branding::tests::icon_has_transparent_corners_and_opaque_body ... ok
-test config::tests::config_path_from_appdata_or_profile ... ok
-test branding::tests::icon_has_expected_dimensions_and_deterministic_output ... ok
-test api::tests::server_ids_are_percent_encoded_in_stats_path ... ok
-test config::tests::debug_output_redacts_token ... ok
-test config::tests::defaults_are_safe ... ok
-test config::tests::empty_env_overrides_are_ignored ... ok
-test config::tests::empty_token_is_treated_as_missing ... ok
-test config::tests::env_overrides_file_values ... ok
-test config::tests::invalid_env_url_is_reported ... ok
-test config::tests::endpoint_join_preserves_base_path ... ok
-test config::tests::missing_file_uses_defaults_and_env ... ok
-test config::tests::parses_full_json_config ... ok
-test config::tests::partial_json_uses_defaults ... ok
-test config::tests::rejects_bad_json_types_and_poll_intervals ... ok
-test config::tests::rejects_control_characters_in_token ... ok
-test config::tests::rejects_unsupported_or_dangerous_urls ... ok
-test config::tests::truncates_trailing_slash_normalization ... ok
-test exit_flow::tests::active_plus_unknown_player_listing ... ok
-test exit_flow::tests::active_servers_require_confirmation_with_counts ... ok
-test exit_flow::tests::all_servers_stopped_or_crashed_needs_no_confirmation ... ok
-test config::tests::reads_file_and_applies_env ... ok
-test exit_flow::tests::missing_or_rejected_token_requires_confirmation_without_fake_servers ... ok
-test exit_flow::tests::no_servers_needs_no_confirmation ... ok
-test exit_flow::tests::panel_unreachable_requires_confirmation_and_is_honest ... ok
-test api::tests::stats_failure_marks_only_that_server_unknown ... ok
-test exit_flow::tests::pending_first_check_requires_confirmation_and_admits_unknown ... ok
-test exit_flow::tests::solo_unknown_status_requires_confirmation ... ok
-test exit_flow::tests::unknown_player_count_is_explicit_never_zero ... ok
-test exit_flow::tests::unknown_server_status_requires_confirmation_and_is_listed_honestly ... ok
-test exit_flow::tests::request_failure_requires_confirmation ... ok
-test health::tests::all_running_and_all_stopped_phrases ... ok
-test health::tests::names_are_capped_with_tail ... ok
-test health::tests::no_servers_and_rejected_token_texts ... ok
-test health::tests::panel_and_game_are_reported_separately_when_token_missing ... ok
-test health::tests::panel_unreachable_keeps_game_unknown ... ok
-test health::tests::single_server_phrases ... ok
-test health::tests::status_dialog_lists_servers_players_and_extras ... ok
-test health::tests::tooltip_is_bounded_to_127_chars ... ok
-test health::tests::summarises_mixed_known_servers ... ok
-test health::tests::unknown_player_count_text_is_honest ... ok
-test payload::tests::panel_root_ok_with_and_without_version ... ok
-test payload::tests::server_list_parsing ... ok
-test payload::tests::stats_missing_online_is_unknown_not_zero ... ok
-test payload::tests::stats_crashed_and_stopped ... ok
-test payload::tests::stats_missing_or_malformed_is_unknown ... ok
-test payload::tests::stats_players_array_and_object_shapes ... ok
-test payload::tests::stats_players_python_like_list_string ... ok
-test payload::tests::stats_running_with_failed_ping_has_unknown_players_not_zero ... ok
-test payload::tests::stats_running_with_json_object_players_string ... ok
-test payload::tests::stats_running_zero_players_is_known_zero ... ok
-test platform_windows::tests::single_instance_blocks_second_acquisition_until_released ... ok
-test state::tests::starts_empty_and_then_tracks_snapshots ... ok
-test util::tests::age_formatting ... ok
-test util::tests::menu_label_escaping ... ok
-test util::tests::percent_encoding ... ok
-test util::tests::shorten_collapses_whitespace ... ok
-test util::tests::truncation_respects_unicode_chars ... ok
-test util::tests::wide_copy_does_not_split_surrogates ... ok
-test util::tests::wide_copy_fits_and_terminates ... ok
-test util::tests::wide_copy_keeps_short_string ... ok
-test platform_windows::tests::duck_gdi_icon_is_created ... ok
-test api::tests::connection_refused_is_panel_unreachable_and_game_unknown ... ok
-
+.................................................................................
 test result: ok. 81 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.04s
 
-     Running unittests src\main.rs (target\debug\deps\mallard_tray-2efbd5b938ac3081.exe)
 
 running 0 tests
 
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-   Doc-tests mallard_tray
 
 running 0 tests
 

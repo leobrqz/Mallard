@@ -2,8 +2,6 @@
   import { onMount, tick } from 'svelte';
   import {
     AlertTriangle,
-    Check,
-    ExternalLink,
     KeyRound,
     LoaderCircle,
     LockKeyhole,
@@ -34,6 +32,7 @@
   let busy = $state<string | null>(null);
 
   let userModal = $state(false);
+  let editingUserId = $state<string | null>(null);
   let userSaving = $state(false);
   let userError = $state('');
   let userForm = $state({ username: '', password: '', enabled: true, superuser: false, role_ids: [] as number[] });
@@ -52,6 +51,9 @@
 
   const bits = $derived(data?.permission_bits ?? []);
   const bitLabels = ['Commands', 'Terminal', 'Logs', 'Schedule', 'Backup', 'Files', 'Config', 'Players'];
+  const isSuperuser = $derived(data?.is_superuser ?? me.user.superuser);
+  const canManageUsers = $derived(Boolean(data?.can_manage_users ?? isSuperuser));
+  const canManageRoles = $derived(Boolean(data?.can_manage_roles ?? isSuperuser));
 
   function describeError(err: unknown): string {
     return err instanceof ApiError ? err.message : err instanceof Error ? err.message : 'Operation failed';
@@ -77,7 +79,7 @@
   });
 
   async function toggleUser(user: AccessUser) {
-    if (busy || user.self) return;
+    if (busy || user.self || !canManageUsers) return;
     busy = `user-toggle:${user.id}`;
     try {
       await apiV2(`/users/${user.id}/`, { method: 'PATCH', body: JSON.stringify({ enabled: !user.enabled }) });
@@ -91,7 +93,7 @@
   }
 
   function removeUser(user: AccessUser) {
-    if (busy || user.self) return;
+    if (busy || user.self || !canManageUsers) return;
     requestConfirm({
       title: `Delete ${user.username}?`,
       body: 'The account, its roles and its sessions/API keys are removed. This cannot be undone.',
@@ -113,11 +115,32 @@
   }
 
   async function openUserModal() {
+    editingUserId = null;
     userForm = { username: '', password: '', enabled: true, superuser: false, role_ids: [] };
     userError = '';
     userModal = true;
     await tick();
     usernameEl?.focus();
+  }
+
+  async function openEditUserModal(user: AccessUser) {
+    if (!canManageUsers || busy) return;
+    editingUserId = user.id;
+    userForm = {
+      username: user.username,
+      password: '',
+      enabled: user.enabled,
+      superuser: user.superuser,
+      role_ids: [...user.role_ids]
+    };
+    userError = '';
+    userModal = true;
+    await tick();
+    usernameEl?.focus();
+  }
+
+  function closeUserModal() {
+    if (!userSaving) userModal = false;
   }
 
   function toggleUserRole(roleId: number) {
@@ -134,24 +157,43 @@
       userError = 'Username must be 3-20 lowercase letters, numbers or underscores.';
       return;
     }
-    if (userForm.password.length < 8) {
+    const editing = editingUserId !== null;
+    if (editing) {
+      if (userForm.password && userForm.password.length < 8) {
+        userError = 'Password must be at least 8 characters.';
+        return;
+      }
+    } else if (userForm.password.length < 8) {
       userError = 'Password must be at least 8 characters.';
       return;
     }
     userSaving = true;
     try {
-      await apiV2('/users/', {
-        method: 'POST',
-        body: JSON.stringify({
+      if (editing && editingUserId) {
+        const payload: Record<string, unknown> = {
           username,
-          password: userForm.password,
-          roles: userForm.role_ids,
           enabled: userForm.enabled,
-          superuser: me.user.superuser ? userForm.superuser : false
-        })
-      });
-      toast(`Created user ${username}`, 'success');
+          roles: userForm.role_ids
+        };
+        if (me.user.superuser) payload.superuser = userForm.superuser;
+        if (userForm.password) payload.password = userForm.password;
+        await apiV2(`/users/${editingUserId}/`, { method: 'PATCH', body: JSON.stringify(payload) });
+        toast('User updated', 'success');
+      } else {
+        await apiV2('/users/', {
+          method: 'POST',
+          body: JSON.stringify({
+            username,
+            password: userForm.password,
+            roles: userForm.role_ids,
+            enabled: userForm.enabled,
+            superuser: me.user.superuser ? userForm.superuser : false
+          })
+        });
+        toast(`Created user ${username}`, 'success');
+      }
       userModal = false;
+      editingUserId = null;
       await load(true);
     } catch (err) {
       userError = describeError(err);
@@ -165,6 +207,7 @@
   }
 
   async function openRoleModal(role?: AccessRole) {
+    if (!canManageRoles) return;
     const servers: Record<string, { enabled: boolean; bits: boolean[] }> = {};
     for (const srv of data?.servers ?? []) {
       const existing = role?.servers.find((s) => s.server_id === srv.id);
@@ -207,7 +250,7 @@
     roleSaving = true;
     try {
       if (editingRoleId === null) {
-        payload.manager = null;
+        if (me.user.superuser) payload.manager = null;
         await apiV2('/roles/', { method: 'POST', body: JSON.stringify(payload) });
         toast('Role created', 'success');
       } else {
@@ -224,7 +267,7 @@
   }
 
   function removeRole(role: AccessRole) {
-    if (busy) return;
+    if (busy || !canManageRoles) return;
     requestConfirm({
       title: `Delete role ${role.name}?`,
       body: 'The role is removed from every user and server. Users keep their accounts but lose permissions granted only by this role.',
@@ -263,7 +306,7 @@
       <div>
         <div class="title-line">
           <h1>Users &amp; roles</h1>
-          <span class="pill">Superuser administration</span>
+          <span class="pill">{isSuperuser ? 'Superuser administration' : 'Delegated administration'}</span>
         </div>
         <p class="head-sub">Accounts and per-server roles · actions use Crafty's validated users/roles API; passwords are never displayed or logged</p>
       </div>
@@ -274,100 +317,120 @@
     </header>
 
     {#if denied}
-      <div class="state"><LockKeyhole size={22} /><h2>Superuser access required</h2><p>User and role management is limited to superuser accounts. Use the preserved Crafty panel configuration for delegated user managers.</p><button class="btn" onclick={() => navigate('/mallard/settings')}>Back to Settings</button></div>
+      <div class="state"><LockKeyhole size={22} /><h2>Superuser access required</h2><p>User and role management requires a superuser account or delegated user/role configuration permission.</p></div>
     {:else if error && !data}
       <div class="state"><AlertTriangle size={22} /><h2>Could not load users and roles</h2><p>{error}</p><button class="btn" onclick={() => load()}>Try again</button></div>
     {:else if loading && !data}
       <div class="loading"><LoaderCircle size={17} class="spin" /> Loading access data…</div>
     {:else if data}
-      <section class="section">
-        <div class="section-head">
-          <div>
-            <h2><Users size={15} /> Users <span class="count-pill">{data.users.length}</span></h2>
-            <p class="sub">Roles grant server access; superusers have every permission on every server.</p>
+      {#if canManageUsers || isSuperuser}
+        <section class="section">
+          <div class="section-head">
+            <div>
+              <h2><Users size={15} /> Users <span class="count-pill">{data.users.length}</span></h2>
+              <p class="sub">Roles grant server access; superusers have every permission on every server.</p>
+            </div>
+            {#if canManageUsers}
+              <button class="btn btn-primary" onclick={openUserModal}><UserPlus size={13} /> Add user</button>
+            {/if}
           </div>
-          <button class="btn btn-primary" onclick={openUserModal}><UserPlus size={13} /> Add user</button>
-        </div>
-        <div class="user-list">
-          {#each data.users as user (user.id)}
-            <article class="user-row" class:disabled={!user.enabled}>
-              <span class="avatar">{initials(user.username)}</span>
-              <div class="user-main">
-                <div class="user-title">
-                  <strong>{user.username}</strong>
-                  {#if user.self}<span class="pill pill-info">You</span>{/if}
-                  {#if user.superuser}<span class="pill pill-ok"><ShieldCheck size={11} /> Superuser</span>{/if}
-                  <span class="pill" class:pill-ok={user.enabled} class:pill-warn={!user.enabled}>{user.enabled ? 'Enabled' : 'Disabled'}</span>
+          <div class="user-list">
+            {#each data.users as user (user.id)}
+              <article class="user-row" class:disabled={!user.enabled}>
+                <span class="avatar">{initials(user.username)}</span>
+                <div class="user-main">
+                  <div class="user-title">
+                    <strong>{user.username}</strong>
+                    {#if user.self}<span class="pill pill-info">You</span>{/if}
+                    {#if user.superuser}<span class="pill pill-ok"><ShieldCheck size={11} /> Superuser</span>{/if}
+                    <span class="pill" class:pill-ok={user.enabled} class:pill-warn={!user.enabled}>{user.enabled ? 'Enabled' : 'Disabled'}</span>
+                  </div>
+                  <div class="user-meta">
+                    <span>User #{user.id}</span>
+                    <span class="sep">·</span>
+                    <span>Created {formatDateTime(user.created)}</span>
+                    <span class="sep">·</span>
+                    <span>{user.role_names.length ? user.role_names.join(', ') : 'No roles'}</span>
+                  </div>
                 </div>
-                <div class="user-meta">
-                  <span>User #{user.id}</span>
-                  <span class="sep">·</span>
-                  <span>Created {formatDateTime(user.created)}</span>
-                  <span class="sep">·</span>
-                  <span>{user.role_names.length ? user.role_names.join(', ') : 'No roles'}</span>
-                </div>
-              </div>
-              <div class="row-actions">
-                <button class="btn small" onclick={() => toggleUser(user)} disabled={user.self || busy !== null} title={user.self ? 'You cannot disable your own account' : user.enabled ? 'Disable account' : 'Enable account'}>
-                  {#if user.enabled}<PowerOff size={12} /> Disable{:else}<Power size={12} /> Enable{/if}
-                </button>
-                <button class="btn small btn-danger" onclick={() => removeUser(user)} disabled={user.self || busy !== null} title={user.self ? 'You cannot delete your own account here' : 'Delete user'}><Trash2 size={12} /> Delete</button>
-              </div>
-            </article>
-          {/each}
-        </div>
-      </section>
-
-      <section class="section">
-        <div class="section-head">
-          <div>
-            <h2><KeyRound size={15} /> Roles <span class="count-pill">{data.roles.length}</span></h2>
-            <p class="sub">Each role maps servers to the 8 per-server permissions enforced by the backend.</p>
-          </div>
-          <button class="btn btn-primary" onclick={() => openRoleModal()}><Plus size={13} /> Add role</button>
-        </div>
-        <div class="role-list">
-          {#each data.roles as role (role.id)}
-            <article class="role-card">
-              <div class="role-main">
-                <div class="role-title">
-                  <strong>{role.name}</strong>
-                  <span class="pill">Role #{role.id}</span>
-                  {#if role.mfa_required}<span class="pill pill-warn">MFA required</span>{/if}
-                </div>
-                {#if role.servers.length === 0}
-                  <p class="role-empty">No servers assigned to this role.</p>
-                {:else}
-                  <ul class="perm-lines">
-                    {#each rolePermissions(role) as line (line)}
-                      <li><span class="perm-dot"></span><span>{line}</span></li>
-                    {/each}
-                  </ul>
+                {#if canManageUsers}
+                  <div class="row-actions">
+                    <button class="btn small" onclick={() => openEditUserModal(user)} disabled={busy !== null}><Pencil size={12} /> Edit</button>
+                    <button class="btn small" onclick={() => toggleUser(user)} disabled={user.self || busy !== null} title={user.self ? 'You cannot disable your own account' : user.enabled ? 'Disable account' : 'Enable account'}>
+                      {#if user.enabled}<PowerOff size={12} /> Disable{:else}<Power size={12} /> Enable{/if}
+                    </button>
+                    <button class="btn small btn-danger" onclick={() => removeUser(user)} disabled={user.self || busy !== null} title={user.self ? 'You cannot delete your own account here' : 'Delete user'}><Trash2 size={12} /> Delete</button>
+                  </div>
                 {/if}
-              </div>
-              <div class="row-actions">
-                <button class="btn small" onclick={() => openRoleModal(role)} disabled={busy !== null}><Pencil size={12} /> Edit</button>
-                <button class="btn small btn-danger" onclick={() => removeRole(role)} disabled={busy !== null}><Trash2 size={12} /> Delete</button>
-              </div>
-            </article>
-          {/each}
-        </div>
-      </section>
-      <p class="footer-note">MFA/TOTP enrollment, passkeys and API key creation remain in the preserved Crafty user pages. New accounts can sign in immediately at <code>/mallard/login</code> with the password set here.</p>
+              </article>
+            {/each}
+          </div>
+        </section>
+      {/if}
+
+      {#if canManageRoles || isSuperuser}
+        <section class="section">
+          <div class="section-head">
+            <div>
+              <h2><KeyRound size={15} /> Roles <span class="count-pill">{data.roles.length}</span></h2>
+              <p class="sub">Each role maps servers to the 8 per-server permissions enforced by the backend.</p>
+            </div>
+            {#if canManageRoles}
+              <button class="btn btn-primary" onclick={() => openRoleModal()}><Plus size={13} /> Add role</button>
+            {/if}
+          </div>
+          <div class="role-list">
+            {#each data.roles as role (role.id)}
+              <article class="role-card">
+                <div class="role-main">
+                  <div class="role-title">
+                    <strong>{role.name}</strong>
+                    <span class="pill">Role #{role.id}</span>
+                    {#if role.mfa_required}<span class="pill pill-warn">MFA required</span>{/if}
+                  </div>
+                  {#if role.servers.length === 0}
+                    <p class="role-empty">No servers assigned to this role.</p>
+                  {:else}
+                    <ul class="perm-lines">
+                      {#each rolePermissions(role) as line (line)}
+                        <li><span class="perm-dot"></span><span>{line}</span></li>
+                      {/each}
+                    </ul>
+                  {/if}
+                </div>
+                {#if canManageRoles}
+                  <div class="row-actions">
+                    <button class="btn small" onclick={() => openRoleModal(role)} disabled={busy !== null}><Pencil size={12} /> Edit</button>
+                    <button class="btn small btn-danger" onclick={() => removeRole(role)} disabled={busy !== null}><Trash2 size={12} /> Delete</button>
+                  </div>
+                {/if}
+              </article>
+            {/each}
+          </div>
+        </section>
+      {/if}
+      <p class="footer-note">Users sign in at <code>/mallard/login</code> with the password set here. Self-service MFA, passkeys and API keys are under <button class="inline-link" onclick={() => navigate('/mallard/settings/security')}>Security</button>.</p>
     {/if}
   </div>
 </div>
 
 {#if userModal}
-  <div class="modal-overlay animate-fade" role="presentation" onmousedown={(e) => { if (e.target === e.currentTarget && !userSaving) userModal = false; }}>
+  <div class="modal-overlay animate-fade" role="presentation" onmousedown={(e) => { if (e.target === e.currentTarget) closeUserModal(); }}>
     <div class="modal animate-pop" role="dialog" aria-modal="true" aria-labelledby="user-modal-title">
       <div class="modal-head">
-        <div><h2 id="user-modal-title">Add user</h2><p>Creates a local Crafty account and assigns roles</p></div>
-        <button class="icon-btn" onclick={() => (userModal = false)} disabled={userSaving} aria-label="Close"><X size={16} /></button>
+        <div>
+          <h2 id="user-modal-title">{editingUserId ? 'Edit user' : 'Add user'}</h2>
+          <p>{editingUserId ? 'Update account details, roles or reset the password' : 'Creates a local account and assigns roles'}</p>
+        </div>
+        <button class="icon-btn" onclick={closeUserModal} disabled={userSaving} aria-label="Close"><X size={16} /></button>
       </div>
-      <form class="modal-body" onsubmit={saveUser}>
+      <form class="modal-body" onsubmit={saveUser} novalidate>
         <label class="field"><span>Username</span><input bind:this={usernameEl} type="text" class="mono" maxlength="20" bind:value={userForm.username} placeholder="friend_name" disabled={userSaving} autocapitalize="none" spellcheck="false" /></label>
-        <label class="field"><span>Password</span><input type="password" bind:value={userForm.password} minlength="8" placeholder="At least 8 characters" disabled={userSaving} autocomplete="new-password" /><small>Minimum 8 characters. Share it securely; it is hashed by Crafty and never shown again.</small></label>
+        <label class="field">
+          <span>{editingUserId ? 'New password' : 'Password'}</span>
+          <input type="password" bind:value={userForm.password} minlength="8" placeholder={editingUserId ? 'Leave blank to keep current password' : 'At least 8 characters'} disabled={userSaving} autocomplete="new-password" />
+          <small>{editingUserId ? 'Leave blank to keep the current password. Minimum 8 characters when changing.' : 'Minimum 8 characters. Share it securely; it is hashed by the backend and never shown again.'}</small>
+        </label>
         <div class="field">
           <span>Roles</span>
           {#if data?.roles.length === 0}<small>No roles exist yet — create a role first or make a superuser.</small>{/if}
@@ -386,8 +449,10 @@
         {/if}
         {#if userError}<div class="form-error" role="alert"><AlertTriangle size={13} /><span>{userError}</span></div>{/if}
         <div class="modal-actions">
-          <button type="button" class="btn" onclick={() => (userModal = false)} disabled={userSaving}>Cancel</button>
-          <button type="submit" class="btn btn-primary" disabled={userSaving}>{#if userSaving}<LoaderCircle size={13} class="spin" /> Creating…{:else}<UserPlus size={13} /> Create user{/if}</button>
+          <button type="button" class="btn" onclick={closeUserModal} disabled={userSaving}>Cancel</button>
+          <button type="submit" class="btn btn-primary" disabled={userSaving}>
+            {#if userSaving}<LoaderCircle size={13} class="spin" /> {editingUserId ? 'Saving…' : 'Creating…'}{:else if editingUserId}<Save size={13} /> Save changes{:else}<UserPlus size={13} /> Create user{/if}
+          </button>
         </div>
       </form>
     </div>
@@ -401,7 +466,7 @@
         <div><h2 id="role-modal-title">{editingRoleId === null ? 'Add role' : 'Edit role'}</h2><p>Choose servers and their permission bits</p></div>
         <button class="icon-btn" onclick={closeRoleModal} disabled={roleSaving} aria-label="Close"><X size={16} /></button>
       </div>
-      <form class="modal-body scroll-thin" onsubmit={saveRole}>
+      <form class="modal-body scroll-thin" onsubmit={saveRole} novalidate>
         <label class="field"><span>Role name</span><input bind:this={roleNameEl} type="text" maxlength="64" bind:value={roleForm.name} placeholder="Moderator" disabled={roleSaving} /></label>
         <div class="check-row"><input type="checkbox" bind:checked={roleForm.mfa_required} disabled={roleSaving} /><span><strong>Require MFA</strong><small>Members must sign in with MFA when configured on their account.</small></span></div>
         <div class="field">
@@ -470,6 +535,7 @@
   .role-empty { margin: 2px 0 0; color: var(--faint); font-size: 11.5px; }
   .footer-note { margin: 6px 0 0; padding-top: 12px; border-top: 1px solid var(--border); color: var(--faint); font-size: 11px; line-height: 1.5; }
   .footer-note code { font-family: var(--font-mono); color: var(--muted); }
+  .footer-note .inline-link { border: none; background: transparent; padding: 0; color: var(--accent-bright); font: inherit; text-decoration: underline; text-underline-offset: 2px; }
   .state { margin: 44px auto; max-width: 440px; display: grid; justify-items: center; text-align: center; gap: 7px; color: var(--muted); }
   .state h2 { font-size: 16px; margin-top: 4px; }
   .state p { margin: 0 0 8px; font-size: 13px; line-height: 1.55; }

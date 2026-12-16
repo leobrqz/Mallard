@@ -21,6 +21,10 @@ export interface ServerRow {
   sampled_at: string | null;
   stale: boolean;
   permissions?: Permissions;
+  crashed?: boolean;
+  available?: boolean;
+  source?: string | null;
+  world_name?: string | null;
 }
 
 export interface PlayerRef {
@@ -44,6 +48,8 @@ export interface Stats {
   sampled_at: string | null;
   stale: boolean;
   available: boolean;
+  source?: string | null;
+  live_pending?: boolean;
 }
 
 export interface HostStats {
@@ -67,6 +73,19 @@ export interface HistoryPoint {
   mem_mb: number;
   mem_percent: number;
   running: boolean;
+  tps?: number | null;
+  tps_5m?: number | null;
+  tps_15m?: number | null;
+  mspt?: number | null;
+  entities?: number | null;
+  chunks?: number | null;
+  jvm_used_mb?: number | null;
+  jvm_max_mb?: number | null;
+  gc_runs?: number | null;
+  gc_time_ms?: number | null;
+  ts?: number;
+  max?: number;
+  samples?: number;
 }
 
 export interface ActiveAlert {
@@ -91,6 +110,7 @@ export interface AlertEvent {
   message: string;
   value: number | null;
   discord_status: string;
+  ts?: number;
 }
 
 export interface AlertRuleConfig {
@@ -147,6 +167,114 @@ export interface HistoryData {
   retention_days?: number;
   sample_interval_seconds?: number;
   source: string;
+  events?: AlertEvent[];
+  last_collected?: string | null;
+  stale?: boolean;
+  series_sources?: Record<string, string | null>;
+  from_ts?: number;
+  to_ts?: number;
+}
+
+export interface HostHistoryData {
+  range: string;
+  from: string | null;
+  to: string | null;
+  bucket_seconds: number;
+  samples: number;
+  points: {
+    t: string | null;
+    ts: number;
+    cpu: number | null;
+    mem_percent: number | null;
+    disk_free_percent: number | null;
+    disk_free_bytes: number | null;
+    disk_read_bps: number | null;
+    disk_write_bps: number | null;
+    net_sent_bps: number | null;
+    net_recv_bps: number | null;
+    samples: number;
+  }[];
+  oldest_sample?: string | null;
+  newest_sample?: string | null;
+  last_collected?: string | null;
+  stale?: boolean;
+  retention_days?: number;
+  sample_interval_seconds?: number;
+  source: string;
+}
+
+export interface CorrelationData {
+  ts: number;
+  window_seconds: number;
+  from: string | null;
+  to: string | null;
+  from_ts: number;
+  to_ts: number;
+  sample: HistoryPoint | null;
+  before: HistoryPoint | null;
+  after: HistoryPoint | null;
+  alerts: { active: ActiveAlert[]; events: AlertEvent[] };
+  events: AlertEvent[];
+  console_lines?: { time: string | null; ts: number | null; level: string; text: string }[];
+  logs_allowed?: boolean;
+  source: string;
+}
+
+export interface WorldsActionResponse {
+  action: string;
+  name: string;
+  new_name?: string;
+  backup?: { filename: string; size_bytes: number; created_at: string };
+}
+
+export interface ServerOverviewCard extends ServerRow {
+  crashed?: boolean;
+  available?: boolean;
+  source?: string | null;
+  world_name?: string | null;
+  players?: PlayerRef[];
+  active_alerts?: ActiveAlert[];
+  latest_backup?: BackupSummary['latest_success'];
+  telemetry?: TelemetryInfo;
+}
+
+export interface ServersOverviewData {
+  servers: ServerOverviewCard[];
+  can_create_server: boolean;
+}
+
+export interface ServerOptionsData {
+  can_create: boolean;
+  platforms: {
+    id: string;
+    label: string;
+    monitoring_type: string;
+    default_port: number;
+    modes: string[];
+    requires_eula?: boolean;
+  }[];
+  minecraft_java: {
+    categories: {
+      id: string;
+      label: string;
+      types: { id: string; versions: string[]; count?: number }[];
+    }[];
+    cache_available?: boolean;
+    cache_last_refreshed?: string | null;
+  };
+  roles: { id: number; name: string }[];
+  imports: { name: string; size_bytes: number; modified_at: string | null }[];
+  defaults: {
+    host: string;
+    mem_min: number;
+    mem_max: number;
+    ports: Record<string, number>;
+  };
+  max_upload_bytes?: number;
+}
+
+export interface PanelConfigData {
+  config: Record<string, any>;
 }
 
 export interface PlanPlayer {
@@ -365,6 +493,9 @@ export interface PlayersData {
   profiles?: PlayerProfile[];
   tracking?: { retention_days: number; oldest_session: string | null };
   telemetry_available?: boolean;
+  whitelist?: { name: string; uuid?: string | null }[];
+  ip_bans?: { ip: string; reason?: string; source?: string; created?: string | null; expires?: string | null }[];
+  whitelist_enabled?: boolean | null;
 }
 
 export interface FileEntry {
@@ -449,6 +580,7 @@ export interface ScheduleItem {
   delay: number;
   parent: number | null;
   can_edit?: boolean;
+  is_reaction?: boolean;
 }
 
 export interface SchedulesData {
@@ -548,6 +680,9 @@ export interface AccessData {
   servers: { id: string; name: string; type: string }[];
   permission_bits: { index: number; name: string; label: string }[];
   session_user_id: string;
+  can_manage_users?: boolean;
+  can_manage_roles?: boolean;
+  is_superuser?: boolean;
 }
 
 export interface UpdateTypeOption {
@@ -723,6 +858,7 @@ export interface MeData {
   servers: ServerRow[];
   product: { name: string; version: string; upstream: string };
   bridge: BridgeStatus;
+  can_create_server?: boolean;
 }
 
 export interface LogLine {

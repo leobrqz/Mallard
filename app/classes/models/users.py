@@ -42,7 +42,7 @@ class Users(BaseModel):
     preparing = BooleanField(default=False)
     hints = BooleanField(default=True)
     manager = IntegerField(default=None, null=True)
-    pfp = CharField(default="/static/assets/images/faces-clipart/pic-3.png")
+    pfp = CharField(default="/static/mallard/favicon.svg")
     theme = CharField(default="default")
     cleared_notifs = CharField(default="default")
     disable_password_auth = BooleanField(default=False)

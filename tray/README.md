@@ -166,9 +166,9 @@ On Windows startup the GUI path acquires the named mutex `Local\MallardTray.Sing
 
 ## Limitations
 
-- **GUI interaction not click-tested**: right-clicking the menu, hovering the tray icon, clicking OK/Cancel in MessageBox dialogs and the ShellExecute browser launch were not driven interactively in this automation session. Verified instead: compilation, 81 unit tests (including real Win32 mutex and GDI icon creation tests), one-shot CLI end-to-end against a mock backend over HTTP and self-signed HTTPS, and a real tray-process smoke test (started the release binary, observed it poll the mock backend, verified it held the named mutex, posted `WM_CLOSE` to its hidden window, observed clean exit code 0 and mutex release). Interactive menu/dialog behavior still needs a manual desktop pass.
+- **Interactive menus/dialogs verified through Win32 automation**: `docs/mallard/evidence/scripts/test_tray_interactive.py` launches the real release `mallard-tray.exe` against the live disposable profile and drives the actual Win32 popup menu and `MessageBoxW`/`#32770` dialogs (**14/14**): hidden host window creation, duplicate-instance dialog, Server status dialog, Recent alerts dialog, Refresh now, Exit confirmation listing the running server and real player count, Cancel keeping the tray alive, OK exiting cleanly, and backend staying online after tray exit. The `Open Mallard` browser launch was intentionally not clicked during automation to avoid opening desktop browser windows.
 - **No panel process lifecycle control**: the tray opens the dashboard but does not start, stop or restart the Mallard/Python backend process; "Exit" only exits the tray. MALLARD.md's "control the panel lifecycle" is therefore limited to observing panel health and opening the panel.
-- **Alerts are local and in-memory**: no backend alerts endpoint exists yet; events are lost on tray exit.
+- **Alerts are local and in-memory in the tray**: the tray derives active alerts and transition events from real Crafty v2 responses; Mallard also has its own native alerts API/UI in the browser, and tray events are lost on tray exit.
 - **Polling is sequential**: per poll, stats are fetched one server at a time; worst-case latency scales with server count × timeout. The minimum interval is 3 seconds, with no exponential backoff.
 - **Tray-only activation**: launching a second instance shows a message box instead of signalling the existing instance to open its menu.
 - **No installer/autostart/signing**: no Start-with-Windows shortcut, installer, code signing or auto-update is included.
@@ -359,6 +359,18 @@ Servers monitored: 1 server (1 running, 0 stopped, 0 crashed, 0 unknown)
 ```
 
 The run confirmed TLS opt-in only for the self-signed profile, bearer-token use for server/stats calls, honest separate panel/game health, and real player count/version from Crafty's stats API. Unit-test evidence archived in `docs/mallard/evidence/tray_test.out`, `tray_clippy.out` and `tray_build.out`.
+
+
+
+### Interactive Windows tray verification (2026-12-16)
+
+`docs/mallard/evidence/scripts/test_tray_interactive.py` ran the real release binary against the disposable HTTPS Mallard profile with Paper Survival running and a temporary admin API key; archived result is [`../docs/mallard/evidence/test_tray_interactive.out`](../docs/mallard/evidence/test_tray_interactive.out): **14/14 PASS**. It posted the tray callback message to the hidden `MallardTrayHostWindow`, navigated the real `#32768` popup menu with posted key messages, read the real Win32 dialogs, and confirmed:
+
+- `Server status` dialog shows the panel URL/version, game running state and monitored server counts.
+- `Recent alerts` dialog shows active/recent sections.
+- `Refresh now` keeps the tray responsive.
+- `Exit Mallard Tray` opens a real confirmation dialog listing `Survival` as running with the live player count, Cancel keeps the tray process/window alive, and confirming OK exits the tray with code 0 while `/api/v2/` on the backend keeps returning 200.
+- A second instance is blocked by the real single-instance message box while the first stays alive.
 
 ## License
 
