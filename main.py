@@ -1,5 +1,17 @@
 import os
 import sys
+
+# Frozen Windows/portable builds keep their profile data next to the exe.
+# Change into that directory before any app module can initialize Helpers.
+if getattr(sys, "frozen", False):
+    try:
+        os.chdir(os.path.dirname(os.path.abspath(sys.executable)))
+    except OSError:
+        pass
+
+import socket
+import webbrowser
+
 import json
 from threading import Thread
 import time
@@ -148,6 +160,24 @@ def tasks_starter():
     # refresh our cache and schedule for every 12 hoursour cache refresh
     # for bigbucket.com & SteamApps
     tasks_manager.big_bucket_cache_refresher()
+
+
+def open_browser_when_ready(port) -> None:
+    """Wait for the local HTTPS endpoint, then open Mallard in the browser."""
+    try:
+        listen_port = int(port)
+    except (TypeError, ValueError):
+        listen_port = 8443
+    deadline = time.time() + 180
+    url = f"https://127.0.0.1:{listen_port}/mallard/"
+    while time.time() < deadline:
+        try:
+            with socket.create_connection(("127.0.0.1", listen_port), timeout=0.5):
+                time.sleep(0.4)
+                webbrowser.open(url)
+                return
+        except OSError:
+            time.sleep(0.4)
 
 
 def signal_handler(signum, _frame):
@@ -344,7 +374,20 @@ if __name__ == "__main__":
         help="Runs Crafty in daemon mode (no prompt)",
     )
 
+    parser.add_argument(
+        "--no-browser",
+        action="store_true",
+        help="Portable executable: do not open the dashboard in the default browser",
+    )
+
     args = parser.parse_args()
+    frozen_launch = bool(getattr(sys, "frozen", False))
+    auto_browser = False
+    if frozen_launch and (not sys.argv[1:] or sys.argv[1:] == ["--no-browser"]):
+        # Double-clicking the portable Mallard.exe starts the panel in daemon
+        # mode and opens the dashboard when HTTPS is ready.
+        args.daemon = True
+        auto_browser = not args.no_browser
     helper.ensure_logging_setup()
     helper.crafty_starting = True
     # Init WebSocket Manager Here
@@ -445,6 +488,14 @@ if __name__ == "__main__":
     # Delete anti-lockout-user
     controller.users.stop_anti_lockout()
     Console.info("Remote change complete.")
+
+    if auto_browser:
+        Thread(
+            target=open_browser_when_ready,
+            args=(helper.get_setting("https_port", 8443),),
+            daemon=True,
+            name="mallard-open-browser",
+        ).start()
 
     # startup the web server
     tasks_manager.start_webserver()

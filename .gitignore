@@ -52,5 +52,6 @@ app/migrations/status
 /cli/src/*.egg-info/
 .cli-e2e-*
 
-# Release packaging output
+# Release packaging output and frozen Windows executables
 /dist/
+/build/

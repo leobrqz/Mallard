@@ -35,21 +35,29 @@ Run Mallard on your **Windows or Linux** host and manage your servers from a bro
 
 ## Quick start
 
-You’ll need **Python 3.11+** on Windows or Linux x64. For Minecraft Java Edition, install a compatible Java runtime on the host.
+The Windows portable runs straight from a ZIP with **no Python, pip, virtualenv or Node.js**. For Minecraft Java Edition, install a compatible Java runtime on the host.
 
-### Windows
+### Windows portable
 
-Download the file ending in `-portable-win64.zip` from the [latest release](https://github.com/leobrqz/Mallard/releases/latest). Extract it and open PowerShell in the folder containing `main.py`.
+Download `Mallard-4.11.1-portable-win64.zip` from the [latest release](https://github.com/leobrqz/Mallard/releases/latest) and extract it into a writable folder such as `Documents\Mallard`.
+
+1. Double-click `Mallard.exe`. It starts the panel and opens [https://127.0.0.1:8443/mallard/](https://127.0.0.1:8443/mallard/) in your default browser.
+2. Keep the console window open while Mallard runs. Close it or press `Ctrl+C` to stop the panel and its servers.
+3. On first run, sign in as `admin` with the password generated in `app\config\default-creds.txt`, then change it in Settings.
+
+All profile data (configuration, databases, worlds, backups, logs and certificates) stays beside `Mallard.exe` in the extracted folder. Command line options and the bundled `cli\mallard.exe` are listed in `PORTABLE-README.txt`.
 
 ```powershell
-py -3 -m venv venv
-.\venv\Scripts\python.exe -m pip install -r requirements.txt
-.\venv\Scripts\python.exe main.py -d
+.\Mallard.exe --no-browser   # start without opening the browser
+.\Mallard.exe -d             # daemon mode without prompt or browser
+.\cli\mallard.exe --help     # frozen official CLI, no Python needed
 ```
 
-### Linux
+`mallard-tray.exe` in the same folder adds an optional Windows notification-area companion.
 
-Download and extract the file ending in `-source.zip` from the [latest release](https://github.com/leobrqz/Mallard/releases/latest). Install **Node.js 20+** to build the interface, then run these commands from the folder containing `main.py`.
+### Linux or Windows from source
+
+Download and extract the file ending in `-source.zip` from the [latest release](https://github.com/leobrqz/Mallard/releases/latest). Install **Python 3.11+** and **Node.js 20+** to build the interface, then run these commands from the folder containing `main.py`.
 
 ```bash
 (cd mallard/frontend && npm ci && npm run build)
@@ -60,7 +68,7 @@ python3 -m venv venv
 
 ### First sign-in
 
-1. Open [https://127.0.0.1:8443/mallard/](https://127.0.0.1:8443/mallard/) on the host. The local certificate is self-signed.
+1. Open [https://127.0.0.1:8443/mallard/](https://127.0.0.1:8443/mallard/) on the host if the browser did not open automatically. The local certificate is self-signed.
 2. Sign in as `admin` with the password generated in `app/config/default-creds.txt`.
 3. Select **New server** to create a server or import an existing one.
 
@@ -100,8 +108,8 @@ python3 -m venv venv
 ## Optional tools
 
 - **[Paper bridge](mallard/bridge-plugin/README.md)** adds live plugin commands, TPS, tick duration, player ping, JVM memory and per-world entity counts on Paper 1.21.4. Without it, autocomplete uses a local command index. [Bridge protocol](docs/mallard/BRIDGE.md)
-- **[Mallard CLI](cli/README.md)** uses the same permissions as the panel. Stream logs, script backups or list servers as JSON with `mallard servers list --json`. Install it with `python -m pip install ./cli` in your virtual environment.
-- **[Windows tray](tray/README.md)** shows panel and game health separately. Before you exit, it lists affected servers and connected players.
+- **[Mallard CLI](cli/README.md)** uses the same permissions as the panel. Stream logs, script backups or list servers as JSON with `mallard servers list --json`. The Windows portable includes `cli\mallard.exe`; from source, install it with `python -m pip install ./cli` in your virtual environment.
+- **[Windows tray](tray/README.md)** shows panel and game health separately. Before you exit, it lists affected servers and connected players. The portable bundle includes `mallard-tray.exe`.
 
 ## Performance and testing
 
@@ -110,11 +118,12 @@ In the [Windows benchmark](docs/mallard/TEST-REPORT.md#performance-measurements)
 <details>
 <summary>Test results and release checks for 4.11.1</summary>
 
-The release passed 253 backend tests, 370 live CLI checks and 42 clean-install checks. The [test report](docs/mallard/TEST-REPORT.md) includes browser, bridge and tray results, benchmarks and raw logs.
+The Windows portable ZIP ships frozen `Mallard.exe` and `cli\mallard.exe` executables (built with PyInstaller in `scripts/build_windows_exe.py`), so end users need no Python installation. The release passed 253 backend tests, 370 live CLI checks and 55 frozen-portable release checks run with Python removed from `PATH`. The [test report](docs/mallard/TEST-REPORT.md) includes browser, bridge and tray results, benchmarks and raw logs.
 
 Run these commands from the repository root to build and verify both release archives.
 
 ```bash
+python scripts/build_windows_exe.py   # requires PyInstaller on the build host
 python scripts/package_release.py
 python scripts/verify_release.py
 ```
@@ -125,4 +134,4 @@ python scripts/verify_release.py
 
 ## License and credits
 
-Mallard is a [GPL-3.0-only](LICENSE) derivative of [Crafty Controller 4](https://gitlab.com/crafty-controller/crafty-4), imported on 15 December 2026 at [v4.11.1, commit `c5c08ef`](https://gitlab.com/crafty-controller/crafty-4/-/commit/c5c08effa959d570075f951a364216ebd658ca22). Mallard replaces the web interface and adds monitoring, a CLI, a Paper plugin and a Windows tray app. See the [copyright notices](NOTICE.md) and [source history](docs/mallard/PROVENANCE.md).
+Mallard is a [GPL-3.0-only](LICENSE) derivative of [Crafty Controller 4](https://gitlab.com/crafty-controller/crafty-4), imported on 15 December 2026 at [v4.11.1, commit `c5c08ef`](https://gitlab.com/crafty-controller/crafty-4/-/commit/c5c08effa959d570075f951a364216ebd658ca22). Mallard replaces the web interface and adds monitoring, a CLI, a Paper plugin and a Windows tray app. See the [copyright notices](NOTICE.md), [source history](docs/mallard/PROVENANCE.md) and [third-party notices](docs/mallard/THIRD-PARTY-NOTICES.md).

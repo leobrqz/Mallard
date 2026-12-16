@@ -173,7 +173,7 @@
 	const windows = { link: archive.href, commands: code.textContent, intro: $('#instruction').innerHTML };
 	const linux = {
 		link: $('.small-links a').href,
-		intro: 'Extract the source ZIP. With Node.js 20+ installed, open a terminal in the folder containing <code>main.py</code>.',
+		intro: 'Extract the source ZIP. With Python 3.11+ and Node.js 20+ installed, open a terminal in the folder containing <code>main.py</code>.',
 		commands: [
 			'(cd mallard/frontend && npm ci && npm run build)',
 			'python3 -m venv venv',

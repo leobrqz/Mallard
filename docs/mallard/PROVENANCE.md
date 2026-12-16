@@ -28,7 +28,8 @@ Original Mallard work (not upstream):
 - `cli/` — official dependency-free Python 3.9+ `mallard` CLI (stdlib only), contract tests and README.
 - `tray/` — original Rust/Win32 Windows tray companion (GPL-3.0-only, 81 unit tests, original duck icon).
 - `docs/mallard/` — this provenance, feature inventory, bridge protocol, test report, reproducible evidence scripts, benchmarks and screenshots.
-- `scripts/package_release.py`, `scripts/verify_release.py` — release archive manifest builder and clean-system verifier.
+- `scripts/package_release.py`, `scripts/build_windows_exe.py`, `scripts/verify_release.py` — release archive manifest builder (complete source + frozen Windows portable), PyInstaller onefile builder for `Mallard.exe`/`cli/mallard.exe`, and clean-system verifier; `scripts/windows_cli_entry.py` is the frozen CLI entry point.
+- `main.py` — frozen Windows builds change into the executable's directory so profile data stays beside `Mallard.exe`; double-click/`--no-browser` starts daemon mode and opens the dashboard when HTTPS is ready unless `--no-browser` is passed.
 
 Removed original Crafty web UI files (intentional derivative modification):
 
@@ -52,11 +53,12 @@ Modified upstream files (representative final state):
 - `app/classes/mallard/monitoring.py`, `bridge.py`, `plugins.py` — extended bounded retention/telemetry/low_tps/correlation/host history, persistent-session bridge client with fast loopback timeouts/caching, world backup/rename/delete helpers.
 - `app/config/credits.json` deleted; `.gitignore`, `sonar-project.properties`, Docker/unraid icon, tests adjusted for the fresh product.
 
-Generated/build output and runtime data excluded from versionable paths by `.gitignore`: `mallard/frontend/node_modules/`, `mallard/frontend/.vite/`, `app/frontend/static/mallard/` (compiled SPA delivered in release portable bundle; reproducible from source), `tray/target/`, `dist/`, CLI build artifacts. Runtime profile data (SQLite DBs, logs, server jar/world, certs, generated password, backups) lives in the disposable test profile under `%TEMP%` and is never committed or packaged.
+Generated/build output and runtime data excluded from versionable paths by `.gitignore`: `mallard/frontend/node_modules/`, `mallard/frontend/.vite/`, `app/frontend/static/mallard/` (compiled SPA delivered in release portable bundle; reproducible from source), `tray/target/`, `build/` (frozen Windows executables and PyInstaller work paths), `dist/`, CLI build artifacts. Runtime profile data (SQLite DBs, logs, server jar/world, certs, generated password, backups) lives in the disposable test profile under `%TEMP%` and is never committed or packaged.
 
 ## License and notices review
 
 - Upstream `LICENSE` is GNU GPLv3 and is preserved at the repository root. `NOTICE.md` and `README.md` prominently identify the derivative, upstream project, exact revision, import date and modifications; the upstream README is preserved in `docs/mallard/UPSTREAM_README.md`; the in-app About & licenses dialog carries attribution and license text.
+- Frozen Windows portable executables embed CPython 3.14.5 (PSF-2.0) and the PyInstaller bootloader (GPL-2.0-or-later with bundling exception). Runtime Python packages are GPLv3-compatible, including `libgravatar` (GPL-3.0); the full bundled-component inventory and licenses are in `docs/mallard/THIRD-PARTY-NOTICES.md`. Portable archives contain no Python source tree (only runtime migrations and compiled frozen executables).
 - Mallard's own Svelte interface uses its own duck mark (`mallard/frontend/public/favicon.svg`, `DuckLogo.svelte`), Inter and JetBrains Mono via local bundled fonts, Lucide icons and Apache ECharts. No legacy Crafty images/fonts/vendors remain in `app/frontend/static/assets` because that directory was deleted.
 - Original upstream source files retain their GPL headers/notices. Where upstream referenced its own deleted logo/profile images, Mallard substitutes its own original mark as noted above.
 - The canonical upstream test suite and additional Mallard tests now pass: **253 passed** (`docs/mallard/evidence/pytest_upstream.out`). The legacy Crafty web page handlers/templates were removed; backend API, authorization, server lifecycle, backup, migration and metrics tests remain.
@@ -86,4 +88,4 @@ Generated/build output and runtime data excluded from versionable paths by `.git
 - Plan integration was exercised against a Plan 5.9 plugin installed in the disposable profile only and removed afterwards; Mallard omits Plan session join IPs.
 - World backup/rename/delete tests created/removed a probe world and backups inside the disposable profile only; world-action unit tests use `tmp_path`.
 - Windows tray tests used a temporary admin API key and temporary `%APPDATA%\Mallard\tray.json`; both were deleted afterwards and tokens never appeared in outputs or repository files. `tray/target/` stays ignored; release packaging copies the built tray binary into the portable archive.
-- Release verification (`scripts/verify_release.py`) runs on a fresh temporary directory and fresh profile on port 8443 after the disposable profile is stopped; archives and manifests are built into ignored `dist/`.
+- Release verification (`scripts/verify_release.py`) runs on a fresh temporary directory and fresh profile on port 8443 after the disposable profile is stopped; archives and manifests are built into ignored `dist/` and frozen executables into ignored `build/`. The verifier launches `Mallard.exe --no-browser` and `cli/mallard.exe` with `PATH` limited to Windows system directories and no Python/MALLARD_* environment, proving the portable runs without any installed Python.

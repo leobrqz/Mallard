@@ -4,17 +4,17 @@
       "path": "C:\\Users\\Conta\\OneDrive\\Documentos\\Projetos\\Mallard\\dist\\Mallard-4.11.1-source.zip",
       "kind": "complete-corresponding-source",
       "version": "4.11.1",
-      "bytes": 18396473,
-      "sha256": "51af0717b758c40553e9a001ef57f19954f75bdcc93b5ecdfd66d6c73c3b2f17",
-      "file_count": 649
+      "bytes": 18429276,
+      "sha256": "4e7d1855935a61e7f7f3bea9e66b6332d4edc7ad5808b4cafb3eb6536c0e6c9e",
+      "file_count": 653
     },
     {
       "path": "C:\\Users\\Conta\\OneDrive\\Documentos\\Projetos\\Mallard\\dist\\Mallard-4.11.1-portable-win64.zip",
       "kind": "portable-win64",
       "version": "4.11.1",
-      "bytes": 3415181,
-      "sha256": "dc1ffd0d75a78be5e74bc422ebdeb66df5ab176a00743fe63402117ea6d9e868",
-      "file_count": 369
+      "bytes": 43463331,
+      "sha256": "09af1e2a32171117499831ee45ec2aa0813419d45eeb9bc56681a5ec02492cbc",
+      "file_count": 208
     }
   ]
 }

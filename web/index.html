@@ -173,7 +173,7 @@
         <div>
           <p class="kicker"><svg aria-hidden="true"><use href="#spark"/></svg>Download • v4.11.1</p>
           <h2>Host your world.</h2>
-          <p>Free, open source and yours to run. You’ll need Python 3.11+ and, for Minecraft Java Edition, a compatible Java runtime.</p>
+          <p>Free, open source and yours to run. The Windows portable needs no Python — just a compatible Java runtime for Minecraft Java Edition.</p>
           <div class="platforms" role="group" aria-label="Server operating system" hidden>
             <button aria-pressed="true">Windows x64</button>
             <button aria-pressed="false">Linux x64</button>
@@ -189,15 +189,13 @@
         </div>
         <div class="setup">
           <h3>First launch</h3>
-          <p id="instruction">Extract the ZIP. In the folder containing <code>main.py</code>, open PowerShell and run these commands.</p>
+          <p id="instruction">Extract the ZIP to a writable folder and double-click <code>Mallard.exe</code>. No Python, pip or virtualenv is required.</p>
           <div class="commands">
             <button id="copy-commands" aria-label="Copy commands" title="Copy commands" hidden><svg aria-hidden="true"><use href="#copy"/></svg></button>
-            <pre tabindex="0"><code>py -3 -m venv venv
-.\venv\Scripts\python.exe -m pip install -r requirements.txt
-.\venv\Scripts\python.exe main.py -d</code></pre>
+            <pre tabindex="0"><code>.\Mallard.exe --no-browser</code></pre>
             <span id="copied" role="status"></span>
           </div>
-          <p>Once it starts, open <code>https://127.0.0.1:8443/mallard/</code> on the host. Sign in as <code>admin</code> with the password from <code>app/config/default-creds.txt</code>.</p>
+          <p>Mallard opens <code>https://127.0.0.1:8443/mallard/</code> in your browser. Sign in as <code>admin</code> with the password from <code>app\config\default-creds.txt</code>.</p>
         </div>
       </div>
     </section>
@@ -218,8 +216,8 @@
             <p>They join your Minecraft server as usual. Only people you invite to help manage the server need panel accounts.</p>
           </details>
           <details>
-            <summary>Do I need Docker or Node.js?</summary>
-            <p>Docker is optional. The Windows portable ZIP includes the compiled interface. Building from source on Linux or Windows requires Node.js 20+ for the interface build.</p>
+            <summary>Do I need Docker, Python or Node.js?</summary>
+            <p>No. The Windows portable ZIP is self-contained — extract it and run <code>Mallard.exe</code>. Docker is optional. Building from source on Linux or Windows needs Python 3.11+ and Node.js 20+ for the interface build.</p>
           </details>
           <details>
             <summary>What does the Paper bridge add?</summary>

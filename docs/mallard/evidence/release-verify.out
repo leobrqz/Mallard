@@ -1,44 +1,57 @@
 PASS portable-win64 archive exists :: C:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\dist\Mallard-4.11.1-portable-win64.zip
-PASS portable-win64 archive has no duplicate members :: 369
-PASS portable-win64 archive excludes legacy UI, build deps and runtime secrets :: []
+PASS portable-win64 archive has no duplicate members :: 208
+PASS portable-win64 archive excludes legacy UI, runtime secrets and wrong-kind sources :: []
 PASS portable-win64 manifest declares Mallard product/license :: portable-win64
 PASS portable-win64 manifest covers every member file :: missing=[] extra=[]
 PASS portable-win64 manifest SHA-256 digests match extracted files :: []
 PASS complete-corresponding-source archive exists :: C:\Users\Conta\OneDrive\Documentos\Projetos\Mallard\dist\Mallard-4.11.1-source.zip
-PASS complete-corresponding-source archive has no duplicate members :: 649
-PASS complete-corresponding-source archive excludes legacy UI, build deps and runtime secrets :: []
+PASS complete-corresponding-source archive has no duplicate members :: 653
+PASS complete-corresponding-source archive excludes legacy UI, runtime secrets and wrong-kind sources :: []
 PASS complete-corresponding-source manifest declares Mallard product/license :: complete-corresponding-source
 PASS complete-corresponding-source manifest covers every member file :: missing=[] extra=[]
 PASS complete-corresponding-source manifest SHA-256 digests match extracted files :: []
-PASS portable includes compiled SPA, tray binary and provenance notices
-PASS source archive contains frontend, CLI, tray and provenance sources
+PASS portable contains frozen executables, SPA, seed config, migrations and docs :: []
+PASS portable Mallard.exe is a frozen Windows PE executable :: 31604933 bytes
+PASS portable cli/mallard.exe is a frozen Windows PE executable :: 9557860 bytes
+PASS portable mallard-tray.exe is a frozen Windows PE executable :: 3796992 bytes
+PASS portable manifest declares frozen Mallard.exe entrypoint :: frozen-windows-exe (no Python installation required)
+PASS portable omits Python backend/CLI sources and requirements.txt
+PASS portable includes compiled SPA assets and translations
+PASS source archive contains frontend, CLI, tray, build scripts and provenance notices
 PASS source archive omits compiled SPA output (built from source)
 PASS created clean virtual environment
-PASS installed runtime requirements in clean environment
+PASS installed runtime requirements from source archive in clean environment
 PASS installed pytest in clean environment
-PASS unit test suite passes from clean source extraction :: 253 passed, 292 warnings in 12.65s
+PASS unit test suite passes from clean source extraction :: 253 passed, 292 warnings in 11.19s
 PASS installed mallard CLI from source archive
-PASS installed mallard executable runs --version :: mallard-cli 1.0.0 (schema 1.0)
-PASS CLI discovery exposes commands including new worlds actions :: count=182
-PASS clean portable backend starts on a fresh profile
+PASS source-installed mallard CLI reports version 1.0.0 :: mallard-cli 1.0.0 (schema 1.0)
+PASS frozen portable CLI runs --version without Python on PATH :: mallard-cli 1.0.0 (schema 1.0)
+PASS frozen CLI discovery exposes 182 commands including new worlds actions :: count=182
+PASS frozen portable Mallard.exe starts on a fresh profile
+PASS frozen backend writes first-run profile data beside Mallard.exe
 PASS root redirects to /mallard/ :: 302 /mallard/
 PASS compiled SPA is served at /mallard/ :: 200
 PASS response includes security headers without wildcard CORS :: DENY
 PASS SPA HTML references built static assets :: ['/static/mallard/assets/index-7z2XmEP6.js', '/static/mallard/assets/index-CDfCsHsh.css']
-PASS built SPA asset is served from the portable bundle :: 200
+PASS built SPA asset is served from the frozen portable bundle :: 200
 PASS legacy route removed: /panel/dashboard :: 404
 PASS legacy route removed: /login :: 404
 PASS legacy route removed: /server/step1 :: 404
 PASS legacy route removed: /status :: 404
 PASS api/v2 status endpoint responds :: 200
-PASS first-run admin can sign in through the clean backend :: 200
-PASS session cookie is HttpOnly, Secure and SameSite=Lax :: token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyX2lkIjoxLCJpYXQiOjE3OTc0MTg4ODcsIm1mYSI6ZmFsc2V9.FI6HH20F9MpULWIe2HNMsZwep8ZnrUPFs3lJmqO1
+PASS first-run admin can sign in through the frozen backend :: 200
+PASS session cookie is HttpOnly, Secure and SameSite=Lax :: token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyX2lkIjoxLCJpYXQiOjE3OTc0MjIxNDcsIm1mYSI6ZmFsc2V9.gKEtTMq1ZYUEsfVzRWkQntbLTJ8S7C_1tBzakYAm
 PASS cross-site Origin mutation is rejected :: 403
-PASS authenticated Mallard API works on clean backend :: 200
-PASS native server creation options load on clean backend :: 200
-PASS native servers overview endpoint loads on clean backend :: 200
-PASS CLI creates a profile against the clean backend
-PASS CLI signs in against the clean backend
-PASS CLI reads panel settings from the clean backend
+PASS authenticated Mallard API works on frozen backend :: 200
+PASS native server creation options load on frozen backend :: 200
+PASS native servers overview endpoint loads on frozen backend :: 200
+PASS frozen backend WebAuthn passkey options work (bundled webauthn/cbor2) :: 200
+PASS frozen backend creates a native custom server :: 201
+PASS frozen backend deletes the temporary custom server :: 200
+PASS frozen CLI creates a profile against the frozen backend
+PASS frozen CLI signs in against the frozen backend
+PASS frozen CLI reads panel settings from the frozen backend
+PASS frozen CLI lists servers from the frozen backend
+PASS frozen backend process tree stops and releases port 8443
 
-TOTAL 42 PASS 42 FAIL 0
+TOTAL 55 PASS 55 FAIL 0
