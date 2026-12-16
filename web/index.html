@@ -12,8 +12,8 @@
   <link rel="icon" href="./assets/duck.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css?v=lake2">
   <script src="./site.js" defer></script>
-  <script src="./assets/lake/scene.js" defer></script>
-  <script src="./lake.js?v=lake2" defer></script>
+  <script src="./assets/lake/scene.js?v=lake3" defer></script>
+  <script src="./lake.js?v=lake3" defer></script>
 </head>
 <body>
   <svg class="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -96,10 +96,6 @@
           <button class="night" type="button" aria-label="Switch to moonlight" title="Switch to moonlight" hidden>
             <svg aria-hidden="true"><use href="#moon"/></svg>
           </button>
-          <button class="textures" type="button" aria-label="Load block textures from ZIP or PNG" title="Load block textures (ZIP or PNG)" hidden>
-            <img src="./assets/block.svg" alt="" width="26" height="26">
-          </button>
-          <input type="file" id="pack" multiple accept=".zip,.png" hidden>
           <button class="sound" type="button" aria-label="Lake music and water" aria-pressed="false" title="Play lake sounds" hidden>
             <svg aria-hidden="true"><use href="#speaker"/><use href="#mute"/></svg>
           </button>
@@ -115,7 +111,7 @@
       <div class="wrap">
         <div class="tour-stage">
           <div class="tour-notes">
-            <p class="kicker"><svg aria-hidden="true"><use href="#spark"/></svg>Panel tour <span id="position">01 / 06</span></p>
+            <p class="kicker"><svg aria-hidden="true"><use href="#spark"/></svg><span id="position">01 / 06</span></p>
             <div id="caption" aria-live="polite" aria-atomic="true">
               <h2>“Is the server up?”</h2>
               <p>See if friends can join, who’s already playing and when the world was last backed up. All before you type “yep” in chat.</p>
@@ -148,8 +144,8 @@
         <div class="tools">
           <article>
             <img src="./assets/block.svg" width="60" height="60" alt="" loading="lazy">
-            <h3>Bring your old world</h3>
-            <p>Import your Java server from a ZIP, pick a fresh build from the catalog or start a Bedrock server. Switch between them in one tab.</p>
+            <h3>Host Java and Bedrock</h3>
+            <p>Bring your Java world over in a ZIP or start fresh. Run Java Edition and Bedrock Edition servers side by side and switch between them in one tab.</p>
           </article>
           <article>
             <img src="./assets/bell.svg" width="60" height="60" alt="" loading="lazy">
@@ -174,7 +170,7 @@
           <article>
             <img src="./assets/terminal.svg" width="60" height="60" alt="" loading="lazy">
             <h3>Run it from a shell</h3>
-            <p>Stream logs, script restarts or wait for a backup with the <a href="https://github.com/leobrqz/Mallard/tree/main/cli">Mallard CLI</a>. It uses the same permissions as the browser panel.</p>
+            <p>Script restarts with the <a href="https://github.com/leobrqz/Mallard/tree/main/cli">Mallard CLI</a>. Or let your AI agent check the logs and run a backup with the permissions you grant it.</p>
           </article>
         </div>
       </div>
@@ -240,8 +236,12 @@
             <p>The optional <a href="https://github.com/leobrqz/Mallard/blob/main/docs/mallard/BRIDGE.md">Paper 1.21.4 plugin</a> adds live command suggestions, tick rates, tick duration, player ping and world statistics. You can manage servers without it.</p>
           </details>
           <details>
+            <summary>How fast does the panel load?</summary>
+            <p>In our <a href="https://github.com/leobrqz/Mallard/blob/main/docs/mallard/TEST-REPORT.md#performance-measurements">Windows benchmark</a> with two players on Paper 1.21.4, the overview was ready 498 ms after login. The panel backend used 98 MB of memory at idle.</p>
+          </details>
+          <details>
             <summary>How is Mallard related to Crafty Controller?</summary>
-            <p>Mallard is an independent GPLv3 derivative of Crafty Controller 4. It uses Crafty’s backend with a new Svelte interface, monitoring, CLI and Windows tray app. Read the <a href="https://github.com/leobrqz/Mallard/blob/main/NOTICE.md">project credits</a>.</p>
+            <p>Mallard is an independent GPLv3 derivative of Crafty Controller 4. It keeps Crafty’s server management backend and brings its console, file manager, schedules, backups and permissions into a new Svelte panel. All 39 <a href="https://github.com/leobrqz/Mallard/blob/main/docs/mallard/TEST-REPORT.md">compatibility checks</a> passed. Read the <a href="https://github.com/leobrqz/Mallard/blob/main/NOTICE.md">project credits</a>.</p>
           </details>
         </div>
       </div>

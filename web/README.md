@@ -11,8 +11,6 @@ Use the expand button to explore. Drag or press the arrow keys to move, switch b
 
 In explore mode, tap the waterfall for a burst of spray (**F**), the cabin to switch its lights (**C**), the sky for sparks (**S**) or the lake for ripples (**W**).
 
-The grass block button loads local PNGs or a ZIP for this tab. Reload to restore the original materials. Supported filenames are `stone`, `cobblestone`, `dirt`, `grass_block_top`, `grass_block_side`, `spruce_leaves`, `spruce_log`, `spruce_log_top`, `spruce_planks` and `dark_oak_planks`, each ending in `.png`.
-
 After editing the 3D source, run `npm ci` and `npm run build` inside `scene/` to regenerate `assets/lake/scene.js`.
 
 The [screenshots](../docs/mallard/evidence/screenshots/) come from Mallard. Font licenses are in [assets/fonts](assets/fonts/).

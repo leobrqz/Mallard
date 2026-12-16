@@ -8,7 +8,6 @@
   "devDependencies": {
     "assemblyscript": "0.28.21",
     "esbuild": "0.28.2",
-    "fflate": "0.8.4",
     "three": "0.180.0"
   }
 }

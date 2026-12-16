@@ -10,9 +10,6 @@
 	const explore = hero.querySelector('.explore');
 	const night = hero.querySelector('.night');
 	const hint = hero.querySelector('.lake-hint');
-	const textures = hero.querySelector('.textures');
-	const pack = hero.querySelector('#pack');
-	const defaultHint = hint.textContent;
 	let press;
 	const portrait = matchMedia('(max-aspect-ratio: 9/10)');
 	const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -192,8 +189,7 @@
 		drag = null;
 		document.body.classList.toggle('exploring', value);
 		label(explore, value ? 'Return to Mallard' : 'Explore the lake', value ? 'close' : 'expand');
-		hint.hidden = night.hidden = textures.hidden = !value;
-		hint.textContent = defaultHint;
+		hint.hidden = night.hidden = !value;
 		for (const element of document.querySelectorAll('.masthead, .hero-copy, .version, .scroll, .section, footer, .skip')) {
 			element.inert = value;
 		}
@@ -208,22 +204,6 @@
 		if (paused || reduced.matches) paint(true);
 	}
 	explore.addEventListener('click', () => setExploring(!exploring));
-	textures.addEventListener('click', () => pack.click());
-	pack.addEventListener('change', async () => {
-		if (!pack.files.length || !scene) return;
-		textures.disabled = true;
-		hint.textContent = 'Reading textures locally…';
-		try {
-			const count = await scene.load([...pack.files]);
-			hint.textContent = count === 1 ? '1 block texture loaded' : count + ' block textures loaded';
-			paint(true);
-		} catch (error) {
-			hint.textContent = error.message || 'Could not read this texture pack.';
-		} finally {
-			pack.value = '';
-			textures.disabled = false;
-		}
-	});
 	night.addEventListener('click', () => {
 		moonlight = !moonlight;
 		target.night = Number(moonlight);

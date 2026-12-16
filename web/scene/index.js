@@ -6,7 +6,7 @@ import {
 import wasm from './light.wasm';
 import { Boxes, terrain } from './terrain.js';
 import * as shader from './shaders.js';
-import { blockTexture, readPack, loadDefaults } from './pack.js';
+import { blockTexture, loadDefaults } from './pack.js';
 
 function buildDuck(material) {
   const body = new Boxes(), head = new Boxes();
@@ -78,7 +78,7 @@ function particles(lights, uniforms) {
         }else if(mode==3){
           float f=fract(s+clock*1.31);
           p+=vec3(sin(s)*f,3.*f*(1.-f),f);
-          power=.94*(1.-f);
+          power=.42*(1.-f);
         }else if(mode==5){
           float f=(t-fallTime-(7.-p.y)*.105-fract(s)*.19)*.93;
           if(f<0. || f>1.) { gl_Position=vec4(2.,2.,2.,1.); return; }
@@ -107,7 +107,7 @@ function particles(lights, uniforms) {
         float a=g;
         if(mode==1){ c=vec3(1.,.82,.21); a=g*.61+step(max(abs(p.x),abs(p.y)),.063); }
         if(mode==2){c=vec3(.83,.67,.87);a=.8;}
-        if(mode==3 || mode==5){c=vec3(.58,.91,1.);a=.95;}
+        if(mode==3 || mode==5){c=vec3(.42,.62,.88);a=.72;}
         if(mode==4){c=vec3(1.,.48+.46*power,.19+.64*(1.-power));a=.8;}
         gl_FragColor=vec4(c,power*a);
       }
@@ -138,7 +138,7 @@ function createLake(canvas, button) {
     tiles:{value:blockTexture()}, lamps:{value:1}, burst:{value:new Vector3()},
     fallTime:{value:-10}, burstTime:{value:-10}, splash:{value:new Vector3(0,0,-10)},
     viewport:{value:new Vector2()}, eye:{value:camera.position},
-    duckPos:{value:new Vector2()}, grain:{value:grain},
+    duckPos:{value:new Vector2()}, landing:{value:new Vector3(0,0,-10)}, grain:{value:grain},
     reflection:{value:reflection.texture},lightField:{value:field}
   };
   const sky=new Mesh(new PlaneGeometry(2,2),new ShaderMaterial({
@@ -149,10 +149,16 @@ function createLake(canvas, button) {
   sky.renderOrder=100;
   const material=new ShaderMaterial({uniforms,vertexShader:shader.solidVertex,fragmentShader:shader.solid});
   const {duck,face}=buildDuck(material);
-  const lake=new Mesh(new PlaneGeometry(360,220),new ShaderMaterial({
+  // Concentrate vertices around the duck and the clickable foreground.
+  const surface=new PlaneGeometry(2,2,192,160);
+  const grid=surface.attributes.position;
+  for(let i=0;i<grid.count;i++){
+    const x=grid.getX(i), z=(1+grid.getY(i))*.5;
+    grid.setXY(i,18*x+162*x**7,32*z+188*z**8-4);
+  }
+  const lake=new Mesh(surface,new ShaderMaterial({
     uniforms,vertexShader:shader.waterVertex,fragmentShader:shader.water
   }));
-  lake.position.z=-106;
   lake.rotation.x=-Math.PI/2;
   scene.add(sky,new Mesh(geometry,material),duck,lake,particles(lights,uniforms));
 
@@ -174,6 +180,7 @@ function createLake(canvas, button) {
   }
   const pos=new Vector3();
   let jump=-10;
+  let airborne=false;
   function draw(time,dx,dy,zoom,night=0) {
     const t=uniforms.clock.value=time;
     uniforms.night.value=night;
@@ -197,6 +204,10 @@ function createLake(canvas, button) {
     face.rotation.y=.17*Math.sin(t*1.06);
     face.rotation.z=.075*Math.sin(t*2.)-.32*Math.pow(Math.max(0,Math.cos(t*.67)),12.);
     uniforms.duckPos.value.set(duck.position.x,duck.position.z);
+    if(airborne && time-jump>=2/3.3){
+      uniforms.landing.value.set(duck.position.x,duck.position.z,time);
+      airborne=false;
+    }
 
     // Mirror the eye about y=0. The surface shader flips the reflected view
     // about the off-centre horizon, then perturbs it with wave normals.
@@ -243,12 +254,12 @@ function createLake(canvas, button) {
     }
     lastReflection=-1;
   }
-  async function load(files) {
-    const count=await readPack(files,uniforms.tiles.value);
-    lastReflection=-1;
-    return count;
-  }
   const ready=loadDefaults(uniforms.tiles.value);
-  return {resize,draw,interact,load,ready,leap:()=>{jump=uniforms.clock.value;}};
+  function leap(){
+    jump=uniforms.clock.value;
+    airborne=true;
+    uniforms.splash.value.set(duck.position.x,duck.position.z,jump);
+  }
+  return {resize,draw,interact,ready,leap};
 }
 window.createMallardLake=createLake;

@@ -231,9 +231,9 @@ export function terrain(cells) {
     const y = 8 + Math.min(x-11,20-x);
     for(let d=26;d<40;d++) block(x,y,d,0x5f4352,1);
     box(x-.04,y+.94,25.93,1.08,.16,14.16,0x855446,7);
-    box(x,y,25.8,1,.96,.22,0x814734,4);
-    box(x-.04,y-.12,25.73,1.08,.22,.36,0x492e32,4);
-    for(let d=26;d<40;d+=.67) box(x-.03,y,d,1.06,.92,.61,choose([0x433343,0x543b4b,0x633e43]),7);
+    box(x,y,25.8,1,1,.22,0x814734,16);
+    box(x-.04,y-.09,25.76,1.08,.12,.36,0x492e32,7);
+    for(let d=26;d<40;d+=.67) box(x-.03,y+.04,d,1.06,.88,.61,choose([0x433343,0x543b4b,0x633e43]),7);
   }
   for(let y=9;y<=15;y++) block(18,y,34,0x937674,1);
   box(17.8,15.8,33.8,1.4,.4,1.4,0x5f515e,1);
@@ -306,9 +306,8 @@ export function terrain(cells) {
   // Each drifting leaf fits inside one cell, whose center seeds its motion.
   for(const [x,y,d] of [[-15,13,19],[-11,10,26],[21,14,26],[11,12,37],[-19,16,30]]) {
     for(let j=0;j<12;j++){
-      const w=.08+random()*.06;
-      box(x+j%4-1.5-w,y-Math.floor(j/4)+.44,d+.5,2*w,.12,.02,
-        choose([0xeaa241,0x96ae45,0x619051,0xc6be48]),15,16);
+      box(x+j%4-1.625,y-Math.floor(j/4)+.375,d+.5,.25,.25,.02,
+        choose([0x728745,0x488757,0x498168,0x988051]),15,16);
     }
   }
 
@@ -335,7 +334,7 @@ export function terrain(cells) {
     if ((!cells[i+7680] || (cells[i+7680]===2 && type!==2))) mask|=4;
     if (y>0 && (!cells[i-7680] || (cells[i-7680]===2 && type!==2))) mask|=8;
     if ((!cells[i-96] || (cells[i-96]===2 && (type!==2 || !cells[i-192])))) mask|=16;
-    const tile = colors[i]===0x694042 ? 12 : colors[i]===0x91614b ? 13 :
+    const tile = colors[i]===0x5f4352 ? 7 : colors[i]===0x694042 ? 12 : colors[i]===0x91614b ? 13 :
       colors[i]===0x937674 ? 14 : type;
     if (mask) box(x,y,d,1,1,1,colors[i],tile,mask,occlusion);
   }

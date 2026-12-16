@@ -52,9 +52,9 @@ void main() {
   c+=streak*exp(-abs(trail.y-trail.x*.553)*720.)*step(0.,trail.x)*exp(-trail.x*22.);
   // Stepped strata, parallax and sunlit undersides.
   if(e > .01 && e < .64) {
-    vec2 uvCloud=vec2(dir.x, e);
+    vec2 uvCloud=vec2(dir.x+clock*(.009+.022*e), e);
     uvCloud= floor(uvCloud*vec2(125.,185.))/vec2(125.,185.);
-    vec2 q=uvCloud*vec2(5.,27.)+vec2(clock*.018,1.);
+    vec2 q=uvCloud*vec2(5.,27.)+vec2(0.,1.);
     float n=clouds(q)+.24*clouds(q*3.5)+.10*clouds(q*8.);
     float edge=.68+.23*smoothstep(.18,.46,e)+.32*(1.-smoothstep(.09,.45,abs(dir.x)));
     if(n>edge){
@@ -147,7 +147,7 @@ void main() {
     else col*=1.18;
   }
   if(kind==4 || kind==7) {
-    layer=kind==4 ? 7 : 8;
+    layer=7;
     float row=mod(pixel.y,4.);
     tex=.76+.31*noise2(pixel*vec2(.19,1.))+.15*pix;
     if(row==0. || mod(pixel.x+8.*floor(pixel.y/4.),16.)==0.) tex*=.64;
@@ -159,6 +159,7 @@ void main() {
   }
   if(kind==13) layer=1;
   if(kind==14) layer=9;
+  if(kind==16) layer=abs(n.z)>.5 ? 6 : 5;
   if(kind==2){layer=4;tex*=.54+.56*step(.36,noise2(pixel*.65));}
   if(kind==1 && vColor.r<.7){layer=0;tex*=.83+.25*step(.35,rough);}
   if(layer>=0) {
@@ -179,7 +180,14 @@ void main() {
   vec3 illumination=vec3(.10,.13,.27)+incident*lightSide*1.13;
   illumination+=vec3(1.,.49,.21)*sun*gi.a*1.5;
   col*=tex*illumination*ao;
-  if(kind==15) col=vColor*(.84+.16*sin(clock*4.+p.y));
+  if(kind==7) col*=vec3(.67,.70,.79);
+  if(kind==15){
+    // Sample the hanging cluster in the bottom right of the spruce overlay.
+    vec2 leafUV=(fract(local.xy)-.375)*4.;
+    vec4 leaf=textureLod(tiles,vec3((vec2(9.,15.)+leafUV*vec2(5.,-6.))/16.,8.),0.);
+    if(leaf.a<.5) discard;
+    col=vColor*(.48+.76*leaf.r)*(.83+.13*sin(clock*4.+p.y));
+  }
   col+=smoothstep(.9,2.8,incident.r)*vec3(.32,.088,.009);
   if(kind==5) col=mix(mix(vColor,vec3(1.,1.,.81),.56*fract(p.y)+.19*pix+.05*sin(clock*4.)),vec3(.075,.12,.23)+pix*.04,dark);
   if(kind==8) {
@@ -190,10 +198,11 @@ void main() {
     float streak=noise2(vec2(pixel.x,along*1.6));
     float sheet=noise2(vec2(pixel.x*.26,along*.68));
     float rim=smoothstep(1.28,1.52,abs(p.x+13.5));
-    col=mix(vec3(.035,.20,.49),vec3(.16,.81,.94),.48*sheet+.34*lane+.18*streak);
-    col+=vec3(.28,.18,.11)*(n.y+.66*rim+.74*step(.78,streak));
+    col=mix(vec3(.042,.11,.31),vec3(.18,.44,.74),.52*sheet+.29*lane+.19*streak);
+    col+=vec3(.11,.13,.19)*(n.y+.56*rim+.62*step(.84,streak));
     float froth=1.-smoothstep(.07,.49,p.y-bottom-.24*pix-.19*sheet);
-    col=mix(col,vec3(.86,.98,1.),clamp(.88*froth+rush*(.25+.65*streak),0.,1.));
+    col=mix(col,vec3(.54,.71,.92),clamp(.72*froth+rush*(.18+.47*streak),0.,1.));
+    col*=clamp(.68+illumination*.31,.70,1.04);
   }
   if(kind==11) col=vColor*(.93+.24*n.y+.1*n.x+.07*n.z);
   if(kind!=5 && kind!=11) col*=mix(vec3(1.),vec3(.39,.62,.89),night*(1.-smoothstep(.65,1.76,incident.r)));
@@ -213,7 +222,7 @@ void main() {
 export const water = common + /* glsl */ `
 uniform sampler2D reflection;
 uniform vec2 duckPos;
-uniform vec3 splash;
+varying vec2 slope;
 varying vec3 positionWorld;
 void main() {
   vec2 screenUV=gl_FragCoord.xy/viewport;
@@ -228,14 +237,9 @@ void main() {
   float tip=noise2(grid*vec2(3.,22.)+vec2(t*.3,t*1.3));
   float radius=length((p-duckPos)*vec2(.82,1.));
   float wake=sin(radius*13.-t*5.3)*smoothstep(.32,.72,radius)*max(0.,1.-radius*.5);
-  float age=t-splash.z;
-  if(age<2.){
-    float ring=length(p-splash.xy)-age*3.;
-    wake+=cos(ring*12.)*exp(-abs(ring)*1.7)*(1.-age*.5)*1.9;
-  }
   vec2 mirror=vec2(screenUV.x,2.*(1.-horizon)-screenUV.y);
   float ripple=(wave+.47*(tip-.5)+wake)*(.007+min(.023,dist*.00038));
-  mirror+=vec2(ripple*.36,ripple);
+  mirror+=vec2(ripple*.36,ripple)+slope*vec2(.078,.12);
   vec3 reflected=texture2D(reflection,clamp(mirror,.001,.999)).rgb;
   float edge=smoothstep(4.,34.,dist);
   vec3 deep=mix(vec3(.025,.085,.25),vec3(.086,.18,.54),edge);
@@ -243,6 +247,7 @@ void main() {
   color+=vec3(.04,.08,.14)*wave;
   color+=vec3(.29,.4,.64)*smoothstep(1.03,1.29,wave+tip*.42);
   color+=max(0.,wake)*vec3(.32,.53,.68);
+  color+=vec3(.47,.63,.81)*smoothstep(.035,.34,length(slope));
   color*=.67+.33*smoothstep(.15,.82,radius);
   color+=vec3(1.,.49,.09)*smoothstep(.82,1.,reflected.r)*.34;
   float direction=(p.x-eye.x)/max(1.,eye.z-p.y);
@@ -252,8 +257,8 @@ void main() {
   vec2 falls=(p-vec2(-13.5,-20.86))*vec2(.44,1.);
   float pool=length(falls)+.14*wave+.25*(tip-.5);
   float foam=1.-smoothstep(.55,1.48,pool);
-  color=mix(color,vec3(.13,.68,.86),foam*.82);
-  color+=vec3(.71,.45,.33)*foam*step(.42,tip+.18*wave);
+  color=mix(color,vec3(.10,.34,.58),foam*.72);
+  color+=vec3(.27,.32,.41)*foam*step(.42,tip+.18*wave);
   float front=length(p-vec2(-13.5,-20.86))-(t-fallTime-.47)*4.;
   color+=vec3(.36,.73,.96)*exp(-abs(front)*2.)*(1.-smoothstep(.8,2.6,t-fallTime));
   gl_FragColor=vec4(color,1.);
@@ -262,8 +267,27 @@ void main() {
 
 export const waterVertex = /* glsl */ `
 varying vec3 positionWorld;
+varying vec2 slope;
+uniform vec3 splash, landing;
+uniform float clock, fallTime;
+// Height and radial derivative of a travelling, damped wave packet.
+vec3 waveAt(vec2 p,vec3 origin){
+  float age=clock-origin.z;
+  if(age<0. || age>2.8) return vec3(0.);
+  vec2 offset=p-origin.xy;
+  float r=length(offset);
+  float q=r-3.4*age;
+  float envelope=.096*exp(-q*q*1.45-age*.77)*(1.-smoothstep(2.,2.8,age));
+  float height=envelope*sin(7.*q);
+  float derivative=7.*envelope*cos(7.*q)-2.9*q*height;
+  return vec3(height,derivative*offset/max(.01,r));
+}
 void main(){
   vec4 wp=modelMatrix*vec4(position,1.);
+  vec3 wave=waveAt(wp.xz,splash)+1.3*waveAt(wp.xz,landing)
+    +waveAt(wp.xz,vec3(-13.5,-20.86,fallTime+.47));
+  wp.y+=wave.x;
+  slope=wave.yz;
   positionWorld=wp.xyz;
   gl_Position=projectionMatrix*viewMatrix*wp;
 }
