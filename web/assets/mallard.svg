@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1.5 -1.5 110 24">
+  <title>Mallard</title>
+  <defs>
+    <linearGradient id="face" x2="0" y2="1">
+      <stop stop-color="#fffef5"/>
+      <stop offset=".53" stop-color="#fff9e7"/>
+      <stop offset=".53" stop-color="#fff6dc"/>
+      <stop offset="1" stop-color="#ffecc6"/>
+    </linearGradient>
+    <g id="letters" fill-rule="evenodd">
+      <path d="M0 0h5v2h2v3h1v2h2V5h1V2h2V0h5v18h-5V8h-1v3h-2v3H8v-3H6V8H5v10H0Z"/>
+      <path id="a" d="M19.5 18V4h1V2h2V0h8v2h2v2h1v14h-5v-5h-4v5Zm5-9h4V5h-4Z"/>
+      <path id="l" d="M35 0h5v13h7v5H35Z"/>
+      <use href="#l" x="13.5"/>
+      <use href="#a" x="42.5"/>
+      <path d="M77.5 0h12v2h2v8h-2v2h1v2h1v4h-5v-3h-1v-2h-1v-1h-2v6h-5Zm5 8h4V4h-4Z"/>
+      <path d="M93 0h10v1h2v2h2v12h-2v2h-2v1H93Zm5 13.5h3v-1h1v-7h-1v-1h-3Z"/>
+    </g>
+  </defs>
+  <path fill="#081331" d="M95 3h10v12H95z"/>
+  <g stroke="#081331" stroke-width="2.3" fill="#081331">
+    <use href="#letters"/>
+    <use href="#letters" y="1.5"/>
+    <use href="#letters" y="3"/>
+  </g>
+  <use href="#letters" y="3" fill="#4e5c91"/>
+  <use href="#letters" y="2.25" fill="#838baf"/>
+  <use href="#letters" y="1.5" fill="#9aa4c9"/>
+  <use href="#letters" y=".75" fill="#d6d1cb"/>
+  <use href="#letters" fill="url(#face)"/>
+  <path fill="#fff" d="M0 0h5v1H1v9H0Zm13 0h5v1h-5Zm9.5 0h8v1h-8Zm-3 4h1v6h-1ZM35 0h5v1h-4v9h-1Zm13.5 0h5v1h-4v9h-1ZM65 0h8v1h-8Zm-3 4h1v6h-1Zm15.5-4h12v1h-11v9h-1ZM93 0h10v1h-9v9h-1Z"/>
+</svg>
