@@ -1,6 +1,8 @@
 // Colors here are display-referred, including the reflection target.
 export const common = /* glsl */ `
 uniform float clock, horizon, focus, night, fallTime;
+uniform float daylight, dawn;
+uniform vec2 sunPos, moonPos;
 uniform vec2 viewport;
 uniform vec3 eye;
 uniform sampler2D grain;
@@ -12,6 +14,10 @@ vec3 skyColor(float e) {
   c = mix(c, vec3(.38,.35,.95),smoothstep(.06,.23,e));
   c = mix(c, vec3(.075,.19,.73),smoothstep(.17,.41,e));
   c=mix(c,vec3(.018,.045,.28),smoothstep(.32,.88,e));
+  c=mix(c,vec3(.99,.68,.56),dawn*.36*(1.-smoothstep(.04,.3,e)));
+  vec3 blue=mix(vec3(.72,.90,1.),vec3(.16,.54,.92),smoothstep(.0,.37,e));
+  blue=mix(blue,vec3(.027,.19,.61),smoothstep(.22,.75,e));
+  c=mix(c,blue,daylight);
   return mix(c,mix(vec3(.075,.33,.63),vec3(.006,.014,.105),smoothstep(.0,.47,e)),night);
 }
 `;
@@ -31,25 +37,28 @@ void main() {
   vec2 dir = (uv-vec2(.5,1.-horizon))*vec2(viewport.x/viewport.y,1.) / focus;
   float e=dir.y;
   vec3 c = skyColor(e);
-  vec2 sun = vec2(dir.x+.026, e-.045);
-  c += vec3(.49,.43,.10)*exp(-length(sun*vec2(3.,9.)))*(1.-night);
-  c = mix(c,vec3(1.,.985,.78),(1.-night)*(1.-smoothstep(.019,.020,max(abs(sun.x),abs(sun.y)))));
-  vec2 moon=dir-vec2(-.095,.197);
+  vec2 sun = dir-sunPos;
+  float size=.028/max(.52,focus);
+  c += mix(vec3(.49,.43,.10),vec3(.56,.48,.28),daylight)
+    *exp(-length(sun*mix(vec2(3.,9.),vec2(13.),daylight)))*(1.-night);
+  c = mix(c,vec3(1.,.985,.78),(1.-night)*(1.-smoothstep(size-.001,size,max(abs(sun.x),abs(sun.y)))));
+  vec2 moon=dir-moonPos;
   c+=night*vec3(.31,.72,.95)*exp(-length(moon)*19.);
-  c=mix(c,vec3(.92,.97,1.),night*step(max(abs(moon.x),abs(moon.y)),.033));
+  float crater=noise2(floor(moon/size*4.));
+  c=mix(c,vec3(.92,.97,1.)-.12*step(.78,crater),night*step(max(abs(moon.x),abs(moon.y)),size));
   // A sparse pixel starfield, with occasional cross-shaped glints.
   vec2 p = dir * 45.;
   float seed=noise2(p);
   vec2 f=abs(fract(p)-.5);
   float sparkle=.55+.4*sin(clock*(1.+seed)+seed*781.);
-  float starlight=(smoothstep(.12,.4,e)+night*.56)*smoothstep(.045,.06,length(moon)+1.-night);
+  float starlight=(smoothstep(.12,.4,e)+night*.56)*(1.-daylight)*smoothstep(size*1.45,size*2.,length(moon)+1.-night);
   float point=step(max(f.x,f.y),.03+.027*seed);
   if(seed>.983) point+=step(min(f.x,f.y),.021)*step(max(f.x,f.y),.21);
   c+=step(.82,seed)*starlight*sparkle*point*vec3(.79,.88,1.);
   float phase = mod(clock+8.,17.);
   vec2 trail=dir-vec2(.39-phase*.38,.61-phase*.21);
   float streak=smoothstep(.0,.16,phase)*(1.-smoothstep(.5,1.1,phase));
-  c+=streak*exp(-abs(trail.y-trail.x*.553)*720.)*step(0.,trail.x)*exp(-trail.x*22.);
+  c+=(1.-daylight)*streak*exp(-abs(trail.y-trail.x*.553)*720.)*step(0.,trail.x)*exp(-trail.x*22.);
   // Stepped strata, parallax and sunlit undersides.
   if(e > .01 && e < .64) {
     vec2 uvCloud=vec2(dir.x+clock*(.009+.022*e), e);
@@ -61,6 +70,8 @@ void main() {
       vec3 base=mix(vec3(.86,.33,.56),vec3(.13,.15,.53),smoothstep(.05,.4,e));
       vec3 rim=mix(vec3(1.,.70,.44),vec3(.78,.37,.68),smoothstep(.06,.35,e));
       float bright=step(clouds(q-vec2(0.,.19))+.24*clouds(q*3.5-vec2(0.,.62)),edge-.08);
+      base=mix(base,vec3(.74,.84,.98),daylight);
+      rim=mix(rim,vec3(.99,.99,1.),daylight);
       vec3 cloud=mix(base,rim,bright)*mix(vec3(1.),vec3(.09,.38,.58),night);
       c=mix(c,cloud,(.86-.6*smoothstep(.25,.55,e))*smoothstep(.04,.15,length(sun)));
     }
@@ -131,7 +142,8 @@ void main() {
     float haze=clamp((d-85.)/200.,0.,1.);
     col=mix(col*vec3(.62,.51,1.)+vec3(.06,.038,.14),vec3(.69,.39,.70),haze);
     col=mix(col,vec3(.975,.52,.53),.61*exp(-max(e,0.)*11.));
-    col+=vec3(.53,.30,.09)*exp(-length(vec2(p.x/d+.026,e-.045)*vec2(11.,29.)));
+    col+=vec3(.53,.30,.09)*exp(-length((vec2(p.x/d,e)-sunPos)*vec2(11.,29.)));
+    col=mix(col,vec3(.28,.49,.71)+haze*vec3(.3,.28,.21),daylight*.86);
     gl_FragColor=vec4(mix(col,vec3(.048,.11,.32)+haze*vec3(.09,.18,.21),night),1.);
     return;
   }
@@ -170,15 +182,17 @@ void main() {
     tex=1.;
   }
   if(kind==0 || kind==11) tex=1.;
-  float sun=max(0.,dot(n,normalize(vec3(-.37,.34,-1.))));
+  float sun=max(0.,dot(n,normalize(vec3(sunPos.x*2.,sunPos.y+.18,-1.))));
   float lightSide=.76+n.y*.29+n.x*.105;
   vec3 sampleAt=p+n*.54;
   vec4 gi=texture(lightField, vec3(sampleAt.x+48.,-sampleAt.z,sampleAt.y)/vec3(96.,80.,32.));
   vec3 incident=gi.rgb*4.55;
+  incident=mix(incident,min(incident,vec3(.85,.81,.87)),daylight*.93);
   float dark=(1.-lamps)*smoothstep(23.,26.,-p.z)*step(8.,p.x);
   incident=mix(incident,min(incident,vec3(.24,.31,.51)),dark);
   vec3 illumination=vec3(.10,.13,.27)+incident*lightSide*1.13;
-  illumination+=vec3(1.,.49,.21)*sun*gi.a*1.5;
+  illumination+=mix(vec3(1.,.49,.21),vec3(1.,.93,.78),daylight)*sun*gi.a*1.5*(1.-night);
+  illumination+=daylight*(vec3(.36,.46,.43)+.26*n.y);
   col*=tex*illumination*ao;
   if(kind==7) col*=vec3(.67,.70,.79);
   if(kind==15){
@@ -205,12 +219,15 @@ void main() {
     col*=clamp(.68+illumination*.31,.70,1.04);
   }
   if(kind==11) col=vColor*(.93+.24*n.y+.1*n.x+.07*n.z);
+  if(kind==5) col=mix(col,vec3(.44,.53,.63)+pix*.11,daylight*(1.-dark));
+  if(kind==8) col+=daylight*vec3(.04,.12,.14);
   if(kind!=5 && kind!=11) col*=mix(vec3(1.),vec3(.39,.62,.89),night*(1.-smoothstep(.65,1.76,incident.r)));
   float fog=smoothstep(19.,98.,d);
   vec3 mist=mix(vec3(.105,.15,.42),vec3(.58,.33,.71),.51*exp(-max(0.,e)*12.));
+  mist=mix(mist,vec3(.54,.75,.92),daylight);
   col=mix(col,mix(mist,vec3(.036,.095,.247),night),fog*.94);
-  col+=vec3(.55,.21,.10)*exp(-length(vec2((p.x-eye.x)/d+.047,e-.061)*vec2(6.,12.)))*fog*(1.-night);
-  vec2 lightAxis=vec2((p.x-eye.x)/max(1.,eye.z-p.z)+.026,e-.045);
+  vec2 lightAxis=vec2((p.x-eye.x)/max(1.,eye.z-p.z),e)-sunPos;
+  col+=vec3(.55,.21,.10)*exp(-length(lightAxis*vec2(6.,12.)))*fog*(1.-night);
   float angle=atan(lightAxis.y,lightAxis.x);
   float rays=.55+.22*sin(angle*17.+clock*.18)+.15*sin(angle*29.)+.08*sin(angle*49.);
   col+=vec3(1.,.51,.22)*pow(rays,2.)*.29*exp(-length(lightAxis)*7.)*fog*(1.-night);
@@ -251,8 +268,9 @@ void main() {
   color*=.67+.33*smoothstep(.15,.82,radius);
   color+=vec3(1.,.49,.09)*smoothstep(.82,1.,reflected.r)*.34;
   float direction=(p.x-eye.x)/max(1.,eye.z-p.y);
-  float shimmer=exp(-abs(direction+mix(.026,.095,night)+.043*wave)*27.);
-  color+=mix(vec3(1.,.47,.08),vec3(.32,.62,1.),night)*shimmer*
+  float shimmer=mix(exp(-abs(direction-sunPos.x+.043*wave)*27.),
+                    exp(-abs(direction-moonPos.x+.043*wave)*27.),night);
+  color+=mix(mix(vec3(1.,.47,.08),vec3(.82,.95,1.),daylight),vec3(.32,.62,1.),night)*shimmer*
     smoothstep(.32,.96,tip+wave*.42)*(.22+.52*edge);
   vec2 falls=(p-vec2(-13.5,-20.86))*vec2(.44,1.);
   float pool=length(falls)+.14*wave+.25*(tip-.5);

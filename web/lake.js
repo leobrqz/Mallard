@@ -8,7 +8,9 @@
 	const sound = hero.querySelector('.sound');
 	const world = hero.querySelector('.world');
 	const explore = hero.querySelector('.explore');
-	const night = hero.querySelector('.night');
+	const dial = hero.querySelector('.lake-time');
+	const slider = dial.querySelector('input');
+	const live = dial.querySelector('button');
 	const hint = hero.querySelector('.lake-hint');
 	let press;
 	const portrait = matchMedia('(max-aspect-ratio: 9/10)');
@@ -20,11 +22,26 @@
 	let last = 0;
 	let scene;
 	let exploring = false;
-	let moonlight = false;
+	let preview = null;
+	let shownMinute = -1;
+	function localMinutes() {
+		const now = new Date();
+		return now.getHours()*60 + now.getMinutes() + now.getSeconds()/60 + now.getMilliseconds()/60000;
+	}
+	function syncDial(minutes) {
+		const m = Math.floor(minutes);
+		if (shownMinute === m) return;
+		shownMinute = m;
+		const stamp = [Math.floor(m/60), m%60].map(v => String(v).padStart(2,'0')).join(':');
+		slider.value = m;
+		slider.setAttribute('aria-valuetext', stamp);
+		dial.querySelector('span').textContent = stamp;
+		dial.querySelector('use').setAttribute('href', m>=360 && m<1080 ? '#sun' : '#moon');
+	}
 	let quality = 1;
 	let slowFrames = 0;
 	let drag;
-	const target = {x: 0, y: 0, zoom: 1, night: 0};
+	const target = {x: 0, y: 0, zoom: 1};
 	const view = {...target};
 
 	// Coordinates follow the two versions of the artwork, including their waterlines.
@@ -121,10 +138,11 @@
 			return;
 		}
 		for (const key of Object.keys(view)) {
-			const easing = key === 'night' ? .04 : .075;
-			view[key] += (target[key] - view[key]) * (instant ? 1 : easing);
+			view[key] += (target[key] - view[key]) * (instant ? 1 : .075);
 		}
-		scene.draw(time, view.x, view.y, view.zoom, view.night);
+		const minutes = preview ?? localMinutes();
+		if (exploring) syncDial(minutes);
+		scene.draw(time, view.x, view.y, view.zoom, minutes);
 	}
 	function resize() {
 		if (!scene) {
@@ -189,27 +207,34 @@
 		drag = null;
 		document.body.classList.toggle('exploring', value);
 		label(explore, value ? 'Return to Mallard' : 'Explore the lake', value ? 'close' : 'expand');
-		hint.hidden = night.hidden = !value;
+		hint.hidden = dial.hidden = !value;
 		for (const element of document.querySelectorAll('.masthead, .hero-copy, .version, .scroll, .section, footer, .skip')) {
 			element.inert = value;
 		}
 		if (value) window.scrollTo({top: 0, behavior: 'instant'});
 		Object.assign(target, {x: 0, y: 0, zoom: value ? 1.055 : 1});
 		if (!value) {
-			moonlight = false;
-			target.night = 0;
-			label(night, 'Switch to moonlight', 'moon');
+			preview = null;
+			live.setAttribute('aria-pressed','true');
 		}
 		resize();
 		if (paused || reduced.matches) paint(true);
 	}
 	explore.addEventListener('click', () => setExploring(!exploring));
-	night.addEventListener('click', () => {
-		moonlight = !moonlight;
-		target.night = Number(moonlight);
-		label(night, moonlight ? 'Switch to sunset' : 'Switch to moonlight', moonlight ? 'sun' : 'moon');
-		if (paused || reduced.matches) paint(true);
+	slider.addEventListener('input', () => {
+		preview = slider.valueAsNumber;
+		live.setAttribute('aria-pressed','false');
+		paint();
 	});
+	live.addEventListener('click', () => {
+		preview = null;
+		live.setAttribute('aria-pressed','true');
+		paint();
+	});
+	// Reduced motion has no animation loop. Refresh only the local clock.
+	setInterval(() => {
+		if (scene && reduced.matches && visible && !document.hidden && !paused && preview === null) paint(true);
+	}, 15000);
 	function pan(x, y) {
 		target.x = Math.max(-4.8, Math.min(4.8, x));
 		target.y = Math.max(-1.35, Math.min(1.7, y));
@@ -217,7 +242,7 @@
 	}
 	hero.addEventListener('pointerdown', event => {
 		press = null;
-		if (!scene || event.button !== 0 || event.target.closest('button,a,.scene-controls,h1,p')) return;
+		if (!scene || event.button !== 0 || event.target.closest('button,a,.scene-controls,.lake-time,h1,p')) return;
 		press = {x:event.clientX, y:event.clientY, id:event.pointerId};
 		if (!exploring) return;
 		drag = {x: target.x, y: target.y, left: event.clientX, top: event.clientY};
@@ -255,7 +280,7 @@
 			scene.interact(.5,.5, event.key, paused || reduced.matches);
 			if (paused || reduced.matches) paint(true);
 		}
-		if (!event.key.startsWith('Arrow')) return;
+		if (event.target === slider || !event.key.startsWith('Arrow')) return;
 		event.preventDefault();
 		if (event.key === 'ArrowLeft') pan(target.x - .55, target.y);
 		if (event.key === 'ArrowRight') pan(target.x + .55, target.y);

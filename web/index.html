@@ -22,10 +22,10 @@
   <meta name="twitter:image" content="https://leonardobriquezi.me/Mallard/assets/mallard-lake.png">
   <meta name="twitter:image:alt" content="Mallard, a self-hosted Minecraft server panel. A duck swims past a waterfall and a lantern-lit cabin at sunset.">
   <link rel="icon" href="./assets/duck.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./style.css?v=lake2">
+  <link rel="stylesheet" href="./style.css?v=lake4">
   <script src="./site.js" defer></script>
-  <script src="./assets/lake/scene.js?v=lake3" defer></script>
-  <script src="./lake.js?v=lake3" defer></script>
+  <script src="./assets/lake/scene.js?v=lake4" defer></script>
+  <script src="./lake.js?v=lake4" defer></script>
 </head>
 <body>
   <svg class="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -92,6 +92,12 @@
       <button class="swimmer" type="button" aria-label="Say hello to the duck" hidden>
         <span class="duck"><img src="./assets/duck.svg" alt=""><i></i></span>
       </button>
+      <div class="lake-time" role="group" aria-label="Time of day" hidden>
+        <svg aria-hidden="true"><use href="#sun"/></svg>
+        <span></span>
+        <input type="range" min="0" max="1439" aria-label="Preview time of day">
+        <button type="button" aria-label="Live local time" title="Follow local time" aria-pressed="true">Live</button>
+      </div>
       <div class="scene-controls wrap">
         <h1 class="explore-title">Explore Mallard Lake</h1>
         <a class="version" href="https://github.com/leobrqz/Mallard/releases/tag/v4.12.0-mallard" target="_blank" rel="noopener" aria-label="v4.12.0 release notes">
@@ -104,9 +110,6 @@
         <div class="scene-switches">
           <button class="explore" type="button" aria-label="Explore the lake" title="Explore the lake" hidden>
             <svg aria-hidden="true"><use href="#expand"/></svg>
-          </button>
-          <button class="night" type="button" aria-label="Switch to moonlight" title="Switch to moonlight" hidden>
-            <svg aria-hidden="true"><use href="#moon"/></svg>
           </button>
           <button class="sound" type="button" aria-label="Lake music and water" aria-pressed="false" title="Play lake sounds" hidden>
             <svg aria-hidden="true"><use href="#speaker"/><use href="#mute"/></svg>

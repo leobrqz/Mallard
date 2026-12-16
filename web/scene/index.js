@@ -53,7 +53,7 @@ function particles(lights, uniforms) {
   const mat=new ShaderMaterial({
     uniforms,transparent:true,depthWrite:false,blending:AdditiveBlending,
     vertexShader:`
-      uniform float clock,focus,lamps,fallTime;
+      uniform float clock,focus,lamps,fallTime,daylight;
       uniform vec3 burst;
       uniform float burstTime;
       uniform vec2 viewport;
@@ -91,6 +91,7 @@ function particles(lights, uniforms) {
           power=1.-smoothstep(.4,1.58,age);
           if(power==0.) { gl_Position=vec4(2.,2.,2.,1.); return; }
         }
+        if(mode==0 || mode==1) power*=1.-.86*daylight;
         vec4 mv=modelViewMatrix*vec4(p,1.);
         gl_Position=projectionMatrix*mv;
         gl_PointSize=max(1.,size*focus*viewport.y/-mv.z);
@@ -135,6 +136,7 @@ function createLake(canvas, button) {
   grain.needsUpdate=true;
   const uniforms={
     clock:{value:0}, horizon:{value:.68}, focus:{value:1}, night:{value:0},
+    sunPos:{value:new Vector2()}, moonPos:{value:new Vector2()}, daylight:{value:0}, dawn:{value:0},
     tiles:{value:blockTexture()}, lamps:{value:1}, burst:{value:new Vector3()},
     fallTime:{value:-10}, burstTime:{value:-10}, splash:{value:new Vector3(0,0,-10)},
     viewport:{value:new Vector2()}, eye:{value:camera.position},
@@ -181,10 +183,23 @@ function createLake(canvas, button) {
   const pos=new Vector3();
   let jump=-10;
   let airborne=false;
-  function draw(time,dx,dy,zoom,night=0) {
+  function draw(time,dx,dy,zoom,minutes) {
     const t=uniforms.clock.value=time;
-    uniforms.night.value=night;
     const f=uniforms.focus.value=focal*zoom;
+    // Opposite arcs meet below the skyline. Keep their apex in frame on tall screens.
+    const angle=(minutes-360)*Math.PI/720;
+    const elevation=Math.sin(angle), eastWest=-Math.cos(angle);
+    const x=eastWest*.225;
+    const apex=Math.max(.126,80/height)+(zoom-1)*1.16;
+    const skyline=.19;
+    const y=elevation*(uniforms.horizon.value-apex-skyline)/f;
+    uniforms.sunPos.value.set(x,skyline/f+y);
+    uniforms.moonPos.value.set(-x,skyline/f-y);
+    const ramp=(v)=>Math.min(1,Math.max(0,v));
+    const smooth=v=>v*v*(3-2*v);
+    uniforms.night.value=smooth(ramp((.015-elevation)/.32));
+    uniforms.daylight.value=smooth(ramp((elevation-.11)/.57));
+    uniforms.dawn.value=smooth(ramp(.5-eastWest));
     camera.fov=360/Math.PI*Math.atan(.5/f);
     camera.position.set(.6*Math.sin(t*.16)+dx,
       (portrait ? 3.85 : 3.06)+Math.cos(t*.31)*.095+dy,

@@ -335,6 +335,27 @@ body.exploring { overflow: hidden }
 .exploring .hero { min-height: 100dvh; height: 100dvh; padding: 0; cursor: grab; touch-action: none }
 .exploring .hero:active { cursor: grabbing }
 .exploring .scene-controls { cursor: auto }
+.lake-time {
+  position: absolute;
+  top: max(1rem, 3.9svh, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  width: min(24rem, 94%);
+  padding: .25rem .4rem .25rem .9rem;
+  background: #050f35dc;
+  border: 1px solid #b6c7ff80;
+  border-radius: .65rem;
+  font: 1.4rem/1 Jersey, monospace;
+  cursor: auto;
+}
+.lake-time svg { width: 1rem; height: 1rem; color: var(--gold) }
+.lake-time span { min-width: 2.3em }
+.lake-time input { min-width: 0; flex: 1; height: 2.25rem; accent-color: var(--gold); cursor: ew-resize }
+.lake-time button { padding: .48rem .7rem; background: #263962; border-radius: .35rem; font: inherit }
+.lake-time button[aria-pressed=true] { background: var(--gold); color: var(--ink) }
 .lake-hint {
   position: absolute;
   left: 0;
