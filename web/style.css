@@ -108,17 +108,26 @@ nav a:hover, nav a[aria-current], .version:hover, .top:hover, footer p a:hover {
   min-height: max(100svh, 42rem);
   padding: max(7rem, 12svh) 0 max(12rem, 29svh);
   align-items: center;
-  background: #0d257a;
+  background: radial-gradient(ellipse 46% 23% at 50% 70%, #ffb965, transparent 78%),
+    linear-gradient(#071344, #233cca 40%, #9857be 60%, #ec7e91 70%, #342b86 71%, #071643);
   overflow: hidden;
 }
-.landscape, .landscape img, .landscape canvas, .landscape::after {
+.landscape, .landscape canvas, .landscape::after {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   pointer-events: none;
 }
-.landscape { z-index: -1 }
+.landscape { z-index: -1; --still: url("./assets/lake.webp") }
+@media (max-aspect-ratio: 9/10) {
+  .landscape { --still: url("./assets/lake-portrait.webp") }
+}
+.fallback .landscape { background: var(--still) center / 100% 100% }
+@media (scripting: none) {
+  .landscape { background: var(--still) center / 100% 100% }
+}
+.hero:not(.fallback) .landscape canvas:first-child { visibility: hidden }
 .landscape::after {
   content: "";
   background: linear-gradient(180deg, #030c3794, #070f3c10 25%, transparent 48%, transparent 85%, #061031a8);
@@ -283,8 +292,8 @@ h1 img { width: 100% }
 .paused .hero * { animation-play-state: paused }
 .paused h1, .paused .hero-copy p, .paused .hero-actions { animation: none }
 
-.landscape .world { opacity: 0; transition: opacity .55s ease }
-.live .landscape .world { opacity: 1 }
+.landscape .world { opacity: 0 }
+.live .landscape .world { opacity: 1; transition: opacity .24s ease-out }
 .live .landscape { left: 0; width: 100% }
 .live .swimmer {
   inset: 0 auto auto 0;
@@ -296,7 +305,8 @@ h1 img { width: 100% }
 .live .duck { animation: none }
 .live .duck img, .live .duck::before, .live .duck::after { visibility: hidden }
 .live .duck i { top: -32%; right: 24% }
-.live .hero-copy { transform: translateY(-2.5svh); pointer-events: none }
+.hero-copy { transform: translateY(-2.5svh) }
+.live .hero-copy { pointer-events: none }
 .live .hero-actions a { pointer-events: auto }
 .exploring .scene-controls { pointer-events: none }
 .exploring .scene-switches { pointer-events: auto }
@@ -334,7 +344,7 @@ body.exploring { overflow: hidden }
   color: #fff;
 }
 @media (max-width: 640px) {
-  .live .hero-copy { transform: none }
+  .hero-copy { transform: none }
   .live .scene-switches { gap: .35rem }
   .live .scene-switches button { width: 2.6rem; min-height: 2.65rem }
   .live .scroll { display: none }

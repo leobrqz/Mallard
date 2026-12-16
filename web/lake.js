@@ -118,6 +118,7 @@
 
 	function paint(instant = false) {
 		if (!scene) {
+			if (!hero.classList.contains('fallback')) return;
 			if (reduced.matches) ctx.clearRect(0, 0, canvas.width, canvas.height);
 			else draw(time);
 			return;
@@ -129,8 +130,10 @@
 		scene.draw(time, view.x, view.y, view.zoom, view.night);
 	}
 	function resize() {
-		canvas.width = canvas.clientWidth;
-		canvas.height = canvas.clientHeight;
+		if (!scene) {
+			canvas.width = canvas.clientWidth;
+			canvas.height = canvas.clientHeight;
+		}
 		scene?.resize(quality);
 		paint();
 	}
@@ -164,7 +167,6 @@
 		if (visible && !document.hidden && !paused && !reduced.matches) frame = requestAnimationFrame(tick);
 	}
 
-	duck.hidden = false;
 	duck.addEventListener('click', () => {
 		const still = paused || reduced.matches;
 		const heart = duck.querySelector('i');
@@ -284,19 +286,25 @@
 		scene = null;
 		if (exploring) setExploring(false);
 		hero.classList.remove('live');
+		hero.classList.add('fallback');
+		duck.hidden = false;
 		explore.hidden = true;
 		duck.removeAttribute('style');
 		resize();
 	}
-	function launch() {
-		if (!window.createMallardLake || !window.WebAssembly || !world.getContext('webgl2', {powerPreference:'low-power'})) return;
+	let pending;
+	async function launch() {
 		try {
-			scene = window.createMallardLake(world, duck);
-			scene.ready.then(() => paint(true)).catch(error => console.warn('Using procedural textures.', error));
-			scene.resize(quality);
+			if (!window.createMallardLake || !window.WebAssembly || !world.getContext('webgl2', {powerPreference:'low-power'})) return fallback();
+			const lake = pending = window.createMallardLake(world, duck);
+			await lake.ready;
+			if (pending !== lake) return;
+			pending = null;
+			scene = lake;
+			hero.classList.remove('fallback');
 			hero.classList.add('live');
-			explore.hidden = false;
 			resize();
+			duck.hidden = explore.hidden = false;
 		} catch (error) {
 			console.warn('Using the illustrated lake.', error);
 			fallback();
@@ -304,13 +312,12 @@
 	}
 	world.addEventListener('webglcontextlost', event => {
 		event.preventDefault();
+		pending = null;
 		fallback();
 	});
 	world.addEventListener('webglcontextrestored', launch);
 	motion.addEventListener('click', () => { paused = !paused; update(); });
-	resize();
-	update();
-	requestAnimationFrame(() => requestAnimationFrame(launch));
+	launch().then(update);
 	window.addEventListener('resize', resize);
 	reduced.addEventListener('change', update);
 	if ('IntersectionObserver' in window) {

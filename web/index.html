@@ -10,10 +10,10 @@
   <meta property="og:description" content="For the friend who runs the Minecraft server. Free and open source for Windows and Linux.">
   <meta property="og:type" content="website">
   <link rel="icon" href="./assets/duck.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./style.css?v=lake2">
   <script src="./site.js" defer></script>
   <script src="./assets/lake/scene.js" defer></script>
-  <script src="./lake.js" defer></script>
+  <script src="./lake.js?v=lake2" defer></script>
 </head>
 <body>
   <svg class="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -60,10 +60,6 @@
   <main id="main">
     <section class="hero" id="home" aria-label="Mallard">
       <div class="landscape" aria-hidden="true">
-        <picture>
-          <source media="(max-aspect-ratio: 9/10)" srcset="./assets/lake-portrait.webp">
-          <img src="./assets/lake.webp" alt="" width="1672" height="941" fetchpriority="high">
-        </picture>
         <canvas></canvas>
         <canvas class="world"></canvas>
       </div>
