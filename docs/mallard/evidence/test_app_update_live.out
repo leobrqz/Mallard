@@ -1,0 +1,41 @@
+old instance running reported version 4.11.1
+login old instance: 200
+initial update status: {"asset": null, "checking": false, "current_version": "4.11.1", "error": null, "installing": false, "last_checked": null, "latest_version": null, "manual_update_url": "https://github.com/leobrqz/Mallard/releases/latest", "message": "", "platform": "windows-x64", "portable": true, "progress": 0, "published_at": null, "release_url": "https://github.com/leobrqz/Mallard/releases/latest", "releases_url": "https://github.com/leobrqz/Mallard/releases", "sha256": null, "size": null, "status": "idle", "tag": null, "update_available": false}
+check http: 200
+check response: {"asset": "Mallard-4.12.0-portable-win64.zip", "checking": false, "current_version": "4.11.1", "error": null, "installing": false, "last_checked": "2026-12-16T13:27:55.959727Z", "latest_version": "4.12.0", "manual_update_url": "https://github.com/leobrqz/Mallard/releases/latest", "message": "Version 4.12.0 is available.", "platform": "windows-x64", "portable": true, "progress": 0, "published_at": "2026-12-16T13:22:49Z", "release_url": "https://github.com/leobrqz/Mallard/releases/tag/v4.12.0-mallard", "releases_url": "https://github.com/leobrqz/Mallard/releases", "sha256": "4826dde37a8eb6946c5b2f7489d6ab3dfc2d7e668b90693fbf95c5d1bb584dc4", "size": 43515474, "status": "available", "tag": "v4.12.0-mallard", "update_available": true}
+live GitHub release resolved and Ed25519 manifest verified: v4.12.0-mallard 43515474 bytes
+install http: 200
+install response status: {"asset": "Mallard-4.12.0-portable-win64.zip", "checking": false, "current_version": "4.11.1", "error": null, "installing": true, "last_checked": "2026-12-16T13:27:55.959727Z", "latest_version": "4.12.0", "manual_update_url": "https://github.com/leobrqz/Mallard/releases/latest", "message": "Downloading version 4.12.0\u2026", "platform": "windows-x64", "portable": true, "progress": 0, "published_at
+status transition: ('downloading', 0, '4.11.1')
+status transition: ('downloading', 9, '4.11.1')
+status transition: ('downloading', 17, '4.11.1')
+status transition: ('downloading', 26, '4.11.1')
+status transition: ('downloading', 39, '4.11.1')
+status transition: ('downloading', 53, '4.11.1')
+status transition: ('verifying', 55, '4.11.1')
+status transition: ('verifying', 99, '4.11.1')
+status transition: ('restarting', 100, '4.11.1')
+status transition: ('idle', 0, '4.12.0')
+new instance reported version 4.12.0 via /api/v2/
+helper events:
+[2026-12-16T13:28:20.748907Z] Applying Mallard 4.11.1 -> 4.12.0 from C:\Users\Conta\AppData\Local\Temp\mallard-107\portable-stage\Mallard-4.11.1-portable-win64\app\config\updates\4.12.0
+[2026-12-16T13:28:20.808566Z] Files swapped; relaunching new version
+[2026-12-16T13:28:36.295065Z] Mallard v4.12.0 started successfully; cleaning update files
+last-result: {
+  "version": "4.12.0",
+  "previous_version": "4.11.1",
+  "status": "success",
+  "written_at": "2026-12-16T13:28:36.480837Z"
+}
+last-error exists: False
+post-update /me product: {'name': 'Mallard', 'version': '4.12.0', 'upstream': 'Crafty Controller 4'}
+post-update status: {"asset": null, "checking": false, "current_version": "4.12.0", "error": null, "installing": false, "last_checked": null, "latest_version": null, "manual_update_url": "https://github.com/leobrqz/Mallard/releases/latest", "message": "", "platform": "windows-x64", "portable": true, "progress": 0, "published_at": null, "release_url": "https://github.com/leobrqz/Mallard/releases/latest", "releases_url": "https://github.com/leobrqz/Mallard/releases", "sha256": null, "size": null, "status": "idle", "t
+version.json: {
+  "major": 4,
+  "minor": 12,
+  "sub": 0
+}
+update leftovers: []
+helper exe leftovers: []
+LIVE UPDATE CHECK/INSTALL PASSED
+port 8443 free after cleanup: True
