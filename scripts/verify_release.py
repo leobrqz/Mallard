@@ -13,6 +13,12 @@ Checks performed:
    custom server create/delete and frozen CLI profile/login/panel settings.
    The backend process tree is terminated and port 8443 released afterwards.
 
+The portable ZIP is extracted into a reusable runtime directory
+(``build/verify-portable`` by default, or ``--runtime-dir``) that is wiped and
+refilled on every run. Keeping ``Mallard.exe`` at the same full path means
+Windows Firewall permission for its listening socket is requested only once,
+not on every verification run.
+
 Requires port 8443 to be free (stop any disposable test profile first).
 """
 
@@ -260,6 +266,30 @@ def stop_process_tree(proc: subprocess.Popen | None) -> None:
             pass
 
 
+def prepare_runtime_dir(path: Path) -> None:
+    """Clear a reusable extraction directory while keeping its full path stable.
+
+    Windows Firewall rules are keyed by executable path. Reusing the same
+    directory for every verification run keeps the approved Mallard.exe path
+    unchanged instead of prompting for a new randomly-named temp folder.
+    """
+    resolved = path.resolve()
+    if resolved == ROOT or resolved == ROOT.parent or str(resolved) == str(Path(resolved.anchor)):
+        raise SystemExit(f"error: refusing to use unsafe runtime directory: {resolved}")
+    resolved.mkdir(parents=True, exist_ok=True)
+    for child in list(resolved.iterdir()):
+        try:
+            if child.is_dir() and not child.is_symlink():
+                shutil.rmtree(child)
+            else:
+                child.unlink()
+        except PermissionError as exc:
+            raise SystemExit(
+                f"error: cannot clear reusable runtime directory {resolved} ({exc}). "
+                "Close any running Mallard.exe/mallard.exe process and retry."
+            ) from exc
+
+
 def wait_port_free(port: int, timeout: float = 15.0) -> bool:
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -276,12 +306,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--python", default=sys.executable)
     parser.add_argument("--skip-tests", action="store_true")
     parser.add_argument("--keep-temp", action="store_true")
+    parser.add_argument(
+        "--runtime-dir",
+        default=str(ROOT / "build" / "verify-portable"),
+        help="Reusable extraction/run directory for Mallard.exe (stable full path keeps Windows Firewall approval between runs)",
+    )
     args = parser.parse_args(argv)
     version = "4.11.1"
     portable = Path(args.portable) if args.portable else ROOT / "dist" / f"Mallard-{version}-portable-win64.zip"
     source = Path(args.source) if args.source else ROOT / "dist" / f"Mallard-{version}-source.zip"
     portable = portable.resolve()
     source = source.resolve()
+    runtime_dir = Path(args.runtime_dir).resolve()
 
     if not free_port(8443):
         print(
@@ -294,9 +330,15 @@ def main(argv: list[str] | None = None) -> int:
     backend_proc: subprocess.Popen | None = None
     try:
         # 1. Archive extraction and manifest integrity
-        portable_dir = temp_root / "portable"
+        # The portable bundle always runs from a stable reusable path so the
+        # Windows Firewall rule for Mallard.exe stays valid across runs.
+        portable_dir = runtime_dir
         source_dir = temp_root / "source"
-        portable_dir.mkdir()
+        if portable.is_file():
+            prepare_runtime_dir(portable_dir)
+        else:
+            portable_dir.mkdir(parents=True, exist_ok=True)
+        print(f"Using reusable portable runtime directory: {portable_dir}", flush=True)
         source_dir.mkdir()
         portable_manifest = verify_archive(portable, "portable-win64", portable_dir)
         verify_archive(source, "complete-corresponding-source", source_dir)
