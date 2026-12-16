@@ -20,7 +20,7 @@ function ray(x:i32, z:i32, y:i32, dx:i32, dz:i32, dy:i32):f32 {
   return light;
 }
 
-export function bake():void {
+export function bake(lamps:bool):void {
   for (let y=0;y<H;y++) for (let z=0;z<D;z++) for(let x=0;x<W;x++) {
     const i=x+z*W+y*ROW, m=voxel(i);
     const open = m==0 || m==5;
@@ -35,7 +35,7 @@ export function bake():void {
       const ambient:f32 = c==0 ? .40 : c==1 ? .55 : .88;
       const dusk:f32 = c==0 ? .47 : c==1 ? .19 : .14;
       const lantern:f32 = c==0 ? 5.5 : c==1 ? 2.3 : .36;
-      const v:f32 = sky*ambient + sun*dusk + (m==5 ? lantern : 0);
+      const v:f32 = sky*ambient + sun*dusk + (lamps && m==5 ? lantern : 0);
       put(SOURCE,i,c,v);
       put(ENERGY,i,c,v);
     }
@@ -56,7 +56,7 @@ export function bake():void {
         if(m==4) reflectance = c==0 ? .53 : c==1 ? .34 : .19;
         const direct = get(SOURCE,i,c);
         const v:f32 = m==0 ? direct*.28 + incoming*.74
-          : m==5 ? direct + incoming*.25 : incoming*reflectance;
+          : m==5 && lamps ? direct + incoming*.25 : incoming*reflectance;
         put(ENERGY,i,c,v);
       }
     }

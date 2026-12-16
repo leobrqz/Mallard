@@ -65,7 +65,7 @@ function particles(lights, uniforms) {
         mode=int(effects.x);
         vec3 p=position;
         power=.83+.06*sin(t*4.+s);
-        if(mode==0 && p.z < -25.) power*=lamps;
+        if(mode==0) power*=lamps;
         if(mode==1){
           p+=vec3(.67*cos(t*.4+s),.6*sin(t*.78+s),.6*sin(t*.6+s));
           power=pow(.5+.5*sin(t*1.6+s),2.);
@@ -91,7 +91,7 @@ function particles(lights, uniforms) {
           power=1.-smoothstep(.4,1.58,age);
           if(power==0.) { gl_Position=vec4(2.,2.,2.,1.); return; }
         }
-        if(mode==0 || mode==1) power*=1.-.86*daylight;
+        if(mode==1) power*=1.-daylight;
         vec4 mv=modelViewMatrix*vec4(p,1.);
         gl_Position=projectionMatrix*mv;
         gl_PointSize=max(1.,size*focus*viewport.y/-mv.z);
@@ -128,10 +128,15 @@ function createLake(canvas, button) {
   const {memory,bake}=new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports;
   const count=96*80*32;
   const {geometry,lights}=terrain(new Uint8Array(memory.buffer,65536,count));
-  bake();
-  const field=new Data3DTexture(new Uint8Array(memory.buffer,65536+count,count*4),96,80,32);
-  field.minFilter=field.magFilter=LinearFilter;
-  field.needsUpdate=true;
+  // Blend the two light bakes so switching the lamps also removes their bounce.
+  function lightMap(lit) {
+    bake(lit);
+    const pixels=new Uint8Array(memory.buffer,65536+count,count*4);
+    const field=new Data3DTexture(pixels.slice(),96,80,32);
+    field.minFilter=field.magFilter=LinearFilter;
+    field.needsUpdate=true;
+    return field;
+  }
   const grain=new DataTexture(Uint8Array.from({length:128*128},()=>Math.random()*256),128,128,RedFormat);
   grain.needsUpdate=true;
   const uniforms={
@@ -141,7 +146,7 @@ function createLake(canvas, button) {
     fallTime:{value:-10}, burstTime:{value:-10}, splash:{value:new Vector3(0,0,-10)},
     viewport:{value:new Vector2()}, eye:{value:camera.position},
     duckPos:{value:new Vector2()}, landing:{value:new Vector3(0,0,-10)}, grain:{value:grain},
-    reflection:{value:reflection.texture},lightField:{value:field}
+    reflection:{value:reflection.texture},lightField:{value:lightMap(false)},litField:{value:lightMap(true)}
   };
   const sky=new Mesh(new PlaneGeometry(2,2),new ShaderMaterial({
     uniforms,vertexShader:shader.screen,fragmentShader:shader.sky,depthWrite:false
@@ -183,6 +188,8 @@ function createLake(canvas, button) {
   const pos=new Vector3();
   let jump=-10;
   let airborne=false;
+  let lampOverride=null;
+  let previousMinutes;
   function draw(time,dx,dy,zoom,minutes) {
     const t=uniforms.clock.value=time;
     const f=uniforms.focus.value=focal*zoom;
@@ -199,6 +206,9 @@ function createLake(canvas, button) {
     const smooth=v=>v*v*(3-2*v);
     uniforms.night.value=smooth(ramp((.015-elevation)/.32));
     uniforms.daylight.value=smooth(ramp((elevation-.11)/.57));
+    if(Math.abs(minutes-previousMinutes)>1) lampOverride=null;
+    previousMinutes=minutes;
+    uniforms.lamps.value=lampOverride ?? 1-uniforms.daylight.value;
     uniforms.dawn.value=smooth(ramp(.5-eastWest));
     camera.fov=360/Math.PI*Math.atan(.5/f);
     camera.position.set(.6*Math.sin(t*.16)+dx,
@@ -259,7 +269,7 @@ function createLake(canvas, button) {
     if(key==='f' || (!key && fx>-16.7 && fx< -10.8 && fy>-.5 && fy<7.6)){
       uniforms.fallTime.value=time-(still ? .54 : 0);
     } else if(key==='c' || (!key && x>10 && x<22 && y>1 && y<13)){
-      uniforms.lamps.value=1-uniforms.lamps.value;
+      lampOverride=lampOverride===null ? Number(uniforms.lamps.value<.5) : null;
     } else if(dy<0){
       const distance=-eye.y/dy;
       uniforms.splash.value.set(eye.x+dx*distance,eye.z-distance,time);

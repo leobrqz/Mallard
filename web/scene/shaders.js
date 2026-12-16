@@ -125,7 +125,7 @@ void main() {
 
 export const solid = common + /* glsl */ `
 precision highp sampler3D;
-uniform sampler3D lightField;
+uniform sampler3D lightField, litField;
 uniform highp sampler2DArray tiles;
 varying float ao;
 uniform float lamps;
@@ -139,11 +139,14 @@ void main() {
   float e=(p.y-eye.y)/max(1.,-p.z+eye.z);
   vec3 col=vColor;
   if(kind==10){
-    float haze=clamp((d-85.)/200.,0.,1.);
+    float haze=clamp((-p.z-90.)/135.,0.,1.);
     col=mix(col*vec3(.62,.51,1.)+vec3(.06,.038,.14),vec3(.69,.39,.70),haze);
     col=mix(col,vec3(.975,.52,.53),.61*exp(-max(e,0.)*11.));
     col+=vec3(.53,.30,.09)*exp(-length((vec2(p.x/d,e)-sunPos)*vec2(11.,29.)));
-    col=mix(col,vec3(.28,.49,.71)+haze*vec3(.3,.28,.21),daylight*.86);
+    vec3 ridge=mix(vec3(.105,.28,.37),vec3(.55,.73,.90),haze);
+    ridge+=vec3(.08,.11,.13)*exp(-max(e,0.)*16.);
+    ridge+=.07*(vColor-.2)+.026*noise2(floor(p.xy*.65));
+    col=mix(col,ridge,daylight);
     gl_FragColor=vec4(mix(col,vec3(.048,.11,.32)+haze*vec3(.09,.18,.21),night),1.);
     return;
   }
@@ -185,11 +188,10 @@ void main() {
   float sun=max(0.,dot(n,normalize(vec3(sunPos.x*2.,sunPos.y+.18,-1.))));
   float lightSide=.76+n.y*.29+n.x*.105;
   vec3 sampleAt=p+n*.54;
-  vec4 gi=texture(lightField, vec3(sampleAt.x+48.,-sampleAt.z,sampleAt.y)/vec3(96.,80.,32.));
+  vec3 cell=vec3(sampleAt.x+48.,-sampleAt.z,sampleAt.y)/vec3(96.,80.,32.);
+  vec4 gi=texture(lightField,cell);
+  if(lamps>0.) gi=mix(gi,texture(litField,cell),lamps);
   vec3 incident=gi.rgb*4.55;
-  incident=mix(incident,min(incident,vec3(.85,.81,.87)),daylight*.93);
-  float dark=(1.-lamps)*smoothstep(23.,26.,-p.z)*step(8.,p.x);
-  incident=mix(incident,min(incident,vec3(.24,.31,.51)),dark);
   vec3 illumination=vec3(.10,.13,.27)+incident*lightSide*1.13;
   illumination+=mix(vec3(1.,.49,.21),vec3(1.,.93,.78),daylight)*sun*gi.a*1.5*(1.-night);
   illumination+=daylight*(vec3(.36,.46,.43)+.26*n.y);
@@ -203,7 +205,14 @@ void main() {
     col=vColor*(.48+.76*leaf.r)*(.83+.13*sin(clock*4.+p.y));
   }
   col+=smoothstep(.9,2.8,incident.r)*vec3(.32,.088,.009);
-  if(kind==5) col=mix(mix(vColor,vec3(1.,1.,.81),.56*fract(p.y)+.19*pix+.05*sin(clock*4.)),vec3(.075,.12,.23)+pix*.04,dark);
+  if(kind==5 || kind==17){
+    vec3 glow=mix(vColor,vec3(1.,1.,.81),.56*fract(p.y)+.19*pix+.05*sin(clock*4.));
+    float glint=step(.86,fract((pixel.x-pixel.y)*.055));
+    vec3 glass=mix(vec3(.055,.095,.18),vec3(.16,.31,.43),daylight);
+    glass+=(.025*pix+.085*glint+.065*fract(p.y))*(.35+.65*daylight);
+    if(kind==17) glass=vec3(.32,.22,.14)*(.65+.45*daylight+.15*pix);
+    col=mix(glass,glow,lamps);
+  }
   if(kind==8) {
     float bottom=-p.z<22. ? 0. : (-p.z<24. ? 1. : 3.);
     float rush=1.-smoothstep(.05,.66,abs(clock-fallTime-(7.-p.y)*.105));
@@ -219,12 +228,12 @@ void main() {
     col*=clamp(.68+illumination*.31,.70,1.04);
   }
   if(kind==11) col=vColor*(.93+.24*n.y+.1*n.x+.07*n.z);
-  if(kind==5) col=mix(col,vec3(.44,.53,.63)+pix*.11,daylight*(1.-dark));
   if(kind==8) col+=daylight*vec3(.04,.12,.14);
-  if(kind!=5 && kind!=11) col*=mix(vec3(1.),vec3(.39,.62,.89),night*(1.-smoothstep(.65,1.76,incident.r)));
+  if(kind!=5 && kind!=17 && kind!=11) col*=mix(vec3(1.),vec3(.39,.62,.89),night*(1.-smoothstep(.65,1.76,incident.r)));
   float fog=smoothstep(19.,98.,d);
   vec3 mist=mix(vec3(.105,.15,.42),vec3(.58,.33,.71),.51*exp(-max(0.,e)*12.));
-  mist=mix(mist,vec3(.54,.75,.92),daylight);
+  mist=mix(mist,vec3(.20,.39,.53),daylight);
+  col*=1.-.42*daylight*smoothstep(45.,75.,d);
   col=mix(col,mix(mist,vec3(.036,.095,.247),night),fog*.94);
   vec2 lightAxis=vec2((p.x-eye.x)/max(1.,eye.z-p.z),e)-sunPos;
   col+=vec3(.55,.21,.10)*exp(-length(lightAxis*vec2(6.,12.)))*fog*(1.-night);

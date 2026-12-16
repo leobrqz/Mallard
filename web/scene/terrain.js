@@ -65,7 +65,7 @@ export function terrain(cells) {
   const lights = [];
   function lamp(x,y,d,scale = 1) {
     const a = .22*scale;
-    box(x-a,y-a*1.35,d-a,2*a,2.7*a,2*a,0xffd367,5);
+    box(x-a,y-a*1.35,d-a,2*a,2.7*a,2*a,0xffd367,17);
     for (const s of [-1.6,1.35]) box(x-a*1.27,y+a*s,d-a*1.27,2.54*a,.4*a,2.54*a,0x442a31,4);
     for (const s of [-1,1]) box(x+s*a-.025,y-a*1.35,d-a-.025,.05,2.7*a,.05,0x884128,4);
     lights.push([x,y,d-.29,scale]);
@@ -79,13 +79,19 @@ export function terrain(cells) {
       const peak = Math.abs(u)*.29 + .006 + .009*layer
         + Math.sin(u*17+layer*4)*.024 + Math.cos(u*42+layer)*.013
         + Math.cos(u*7+layer*2)*.023 + random()*.009;
-      const h = Math.max(3, Math.floor(peak * dist));
+      const ridge = Math.max(3, Math.floor(peak * dist));
+      const valley = Math.min(1,Math.abs(u)*3);
+      const rise = .026*layer + .012*Math.sin(31*u+layer*3) + .006*Math.cos(73*u+layer);
+      const h = Math.max(1,Math.floor(ridge*(.42+.48*valley)+rise*dist));
       const level = Math.round(Math.abs(u)*5+layer);
       box(x,-1,dist,2,h+1,4,0x283a5b,10,16);
-      if (level>4 && h > dist*.24) box(x,h-1,dist-.2,2,1+random()*1.5,1,0xffbeb5,10,16);
+      if (level>4 && ridge > dist*.24) box(x,h-1,dist-.2,2,1+random()*1.5,1,0xffbeb5,10,16);
       if (layer < 2) {
-        const r = .6+random()*1.2;
-        for(let t=0;t<3;t++) box(x-(2-t)*.5,h-.3+t*r,dist-.4,3-t,1.25*r,1,0x1e3748,10,16);
+        const r = .42+random()*.89;
+        for(let t=0;t<4;t++) {
+          const w=(4-t)*.59;
+          box(x+1-w*.5,h-.3+t*r,dist-.4,w,1.25*r,1,0x1e3748,10,16);
+        }
       }
     }
   }
@@ -308,6 +314,18 @@ export function terrain(cells) {
     for(let j=0;j<12;j++){
       box(x+j%4-1.625,y-Math.floor(j/4)+.375,d+.5,.25,.25,.02,
         choose([0x728745,0x488757,0x498168,0x988051]),15,16);
+    }
+  }
+
+  // Break up the exposed bank with low spruce stands on the far shore.
+  for(let x=-12;x<12;x++){
+    const d=72+Math.floor(random()*5);
+    const h=heightMap[index(x,0,d)];
+    const size=.45+random()*.7;
+    if(!h || Math.abs(x)<2) continue;
+    for(let k=0;k<4;k++){
+      const w=(4-k)*.6*size;
+      box(x+.5-w*.5,h-.15+k*size,d,w,size*1.1,1,0x215749,18,23);
     }
   }
 
