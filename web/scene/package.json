@@ -1,0 +1,14 @@
+{
+  "name": "mallard-lake",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "asc light.ts --runtime stub --initialMemory 128 -O3 --noAssert --outFile light.wasm && esbuild index.js --bundle --format=iife --minify --loader:.wasm=binary --loader:.png=binary --legal-comments=inline --outfile=../assets/lake/scene.js"
+  },
+  "devDependencies": {
+    "assemblyscript": "0.28.21",
+    "esbuild": "0.28.2",
+    "fflate": "0.8.4",
+    "three": "0.180.0"
+  }
+}

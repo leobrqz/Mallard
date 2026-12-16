@@ -2,7 +2,7 @@
 
 <img src="mallard/frontend/public/favicon.svg" width="56" alt="">
 
-# Mallard
+# [Mallard](https://leonardobriquezi.me/Mallard/)
 
 **A self-hosted Minecraft server panel for you and your friends.**
 

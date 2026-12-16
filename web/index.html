@@ -12,6 +12,7 @@
   <link rel="icon" href="./assets/duck.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
   <script src="./site.js" defer></script>
+  <script src="./assets/lake/scene.js" defer></script>
   <script src="./lake.js" defer></script>
 </head>
 <body>
@@ -23,6 +24,8 @@
     <symbol id="get" viewBox="0 0 20 20"><path d="M8 1h4v7h4v2h-2v2h-2v2H8v-2H6v-2H4V8h4ZM1 13h3v3h12v-3h3v6H1Z"/></symbol>
     <symbol id="play" viewBox="0 0 16 16"><path d="M3 1h2v1h2v1h2v2h2v1h2v1h2v2h-2v1h-2v1H9v2H7v1H5v1H3Z"/></symbol>
     <symbol id="pause" viewBox="0 0 16 16"><path d="M2 2h4v12H2zm8 0h4v12h-4z"/></symbol>
+    <symbol id="moon" viewBox="0 0 20 20"><path d="M7 1h6v2h-3v2H8v5h2v2h2v1h5v-2h2v3h-2v2h-2v2H6v-2H4v-2H2V6h2V4h2V2h1Z"/></symbol>
+    <symbol id="sun" viewBox="0 0 20 20"><path d="M6 6h8v8H6zM9 0h2v4H9zm0 16h2v4H9zM0 9h4v2H0zm16 0h4v2h-4zM2 2h3v3H2zm13 0h3v3h-3zM2 15h3v3H2zm13 0h3v3h-3z"/></symbol>
     <symbol id="down" viewBox="0 0 18 10"><path d="M0 0h4v2h2v2h2v2h2V4h2V2h2V0h4v3h-2v2h-2v2h-2v2H6V7H4V5H2V3H0Z"/></symbol>
     <symbol id="speaker" viewBox="0 0 22 20"><path d="M1 7h4V5h2V3h2V1h2v18H9v-2H7v-2H5v-2H1Z"/></symbol>
     <symbol id="mute" viewBox="0 0 22 20"><path d="M14 7h2v2h2V7h2v2h-2v2h2v2h-2v-2h-2v2h-2v-2h2V9h-2Z"/></symbol>
@@ -62,6 +65,7 @@
           <img src="./assets/lake.webp" alt="" width="1672" height="941" fetchpriority="high">
         </picture>
         <canvas></canvas>
+        <canvas class="world"></canvas>
       </div>
       <div class="hero-copy">
         <h1>
@@ -81,21 +85,33 @@
         <span class="duck"><img src="./assets/duck.svg" alt=""><i></i></span>
       </button>
       <div class="scene-controls wrap">
-        <a class="version" href="https://github.com/leobrqz/Mallard/releases/tag/v4.11.1-mallard" target="_blank" rel="noopener" aria-label="v4.11.1 release notes">
-          <span></span>v4.11.1<svg aria-hidden="true"><use href="#out"/></svg>
+        <h1 class="explore-title">Explore Mallard Lake</h1>
+        <a class="version" href="https://github.com/leobrqz/Mallard/releases/tag/v4.12.0-mallard" target="_blank" rel="noopener" aria-label="v4.12.0 release notes">
+          <span></span>v4.12.0<svg aria-hidden="true"><use href="#out"/></svg>
         </a>
         <a class="scroll" href="#tour" aria-label="Scroll to panel tour">
           <svg aria-hidden="true"><use href="#down"/></svg>
           <svg aria-hidden="true"><use href="#down"/></svg>
         </a>
         <div class="scene-switches">
-          <button class="sound" type="button" aria-label="Lake music" aria-pressed="false" title="Play music" hidden>
+          <button class="explore" type="button" aria-label="Explore the lake" title="Explore the lake" hidden>
+            <svg aria-hidden="true"><use href="#expand"/></svg>
+          </button>
+          <button class="night" type="button" aria-label="Switch to moonlight" title="Switch to moonlight" hidden>
+            <svg aria-hidden="true"><use href="#moon"/></svg>
+          </button>
+          <button class="textures" type="button" aria-label="Load block textures from ZIP or PNG" title="Load block textures (ZIP or PNG)" hidden>
+            <img src="./assets/block.svg" alt="" width="26" height="26">
+          </button>
+          <input type="file" id="pack" multiple accept=".zip,.png" hidden>
+          <button class="sound" type="button" aria-label="Lake music and water" aria-pressed="false" title="Play lake sounds" hidden>
             <svg aria-hidden="true"><use href="#speaker"/><use href="#mute"/></svg>
           </button>
           <button class="motion" type="button" aria-label="Pause animations" title="Pause animations" hidden>
             <svg aria-hidden="true"><use href="#pause"/></svg>
           </button>
         </div>
+        <span class="lake-hint" role="status" hidden>Drag to look around · Tap the falls, cabin, sky or lake</span>
       </div>
     </section>
 
@@ -171,19 +187,19 @@
     <section class="install section" id="download" aria-label="Download and setup">
       <div class="wrap">
         <div>
-          <p class="kicker"><svg aria-hidden="true"><use href="#spark"/></svg>Download • v4.11.1</p>
+          <p class="kicker"><svg aria-hidden="true"><use href="#spark"/></svg>Download • v4.12.0</p>
           <h2>Host your world.</h2>
           <p>Free, open source and yours to run. The Windows portable needs no Python — just a compatible Java runtime for Minecraft Java Edition.</p>
           <div class="platforms" role="group" aria-label="Server operating system" hidden>
             <button aria-pressed="true">Windows x64</button>
             <button aria-pressed="false">Linux x64</button>
           </div>
-          <a class="btn gold archive" href="https://github.com/leobrqz/Mallard/releases/download/v4.11.1-mallard/Mallard-4.11.1-portable-win64.zip">
+          <a class="btn gold archive" href="https://github.com/leobrqz/Mallard/releases/download/v4.12.0-mallard/Mallard-4.12.0-portable-win64.zip">
             <svg aria-hidden="true"><use href="#get"/></svg><span>Windows portable ZIP</span>
           </a>
           <p class="small-links">
-            <a href="https://github.com/leobrqz/Mallard/releases/download/v4.11.1-mallard/Mallard-4.11.1-source.zip">Source ZIP</a>
-            <a href="https://github.com/leobrqz/Mallard/releases/download/v4.11.1-mallard/SHA256SUMS.txt">Checksums</a>
+            <a href="https://github.com/leobrqz/Mallard/releases/download/v4.12.0-mallard/Mallard-4.12.0-source.zip">Source ZIP</a>
+            <a href="https://github.com/leobrqz/Mallard/releases/download/v4.12.0-mallard/SHA256SUMS.txt">Checksums</a>
             <a href="https://github.com/leobrqz/Mallard#quick-start">Setup guide <svg aria-hidden="true"><use href="#out"/></svg></a>
           </p>
         </div>
@@ -218,6 +234,10 @@
           <details>
             <summary>Do I need Docker, Python or Node.js?</summary>
             <p>No. The Windows portable ZIP is self-contained — extract it and run <code>Mallard.exe</code>. Docker is optional. Building from source on Linux or Windows needs Python 3.11+ and Node.js 20+ for the interface build.</p>
+          </details>
+          <details>
+            <summary>How do updates work?</summary>
+            <p>The Windows portable checks the latest stable GitHub release in the background. A superuser sees <strong>Updates</strong> in Settings and can choose <strong>Update to vX.Y.Z and restart</strong>; packages are verified with a signed manifest and SHA-256 before application files are replaced. Profile data, worlds and backups are kept, and a failed start rolls back automatically.</p>
           </details>
           <details>
             <summary>What does the Paper bridge add?</summary>

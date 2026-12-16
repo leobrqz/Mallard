@@ -6,6 +6,14 @@
 	const duck = hero.querySelector('.swimmer');
 	const motion = hero.querySelector('.motion');
 	const sound = hero.querySelector('.sound');
+	const world = hero.querySelector('.world');
+	const explore = hero.querySelector('.explore');
+	const night = hero.querySelector('.night');
+	const hint = hero.querySelector('.lake-hint');
+	const textures = hero.querySelector('.textures');
+	const pack = hero.querySelector('#pack');
+	const defaultHint = hint.textContent;
+	let press;
 	const portrait = matchMedia('(max-aspect-ratio: 9/10)');
 	const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 	let visible = true;
@@ -13,6 +21,14 @@
 	let frame;
 	let time = 0;
 	let last = 0;
+	let scene;
+	let exploring = false;
+	let moonlight = false;
+	let quality = 1;
+	let slowFrames = 0;
+	let drag;
+	const target = {x: 0, y: 0, zoom: 1, night: 0};
+	const view = {...target};
 
 	// Coordinates follow the two versions of the artwork, including their waterlines.
 	const motes = Array.from({ length: 110 }, () => ({
@@ -100,16 +116,38 @@
 		}
 	}
 
+	function paint(instant = false) {
+		if (!scene) {
+			if (reduced.matches) ctx.clearRect(0, 0, canvas.width, canvas.height);
+			else draw(time);
+			return;
+		}
+		for (const key of Object.keys(view)) {
+			const easing = key === 'night' ? .04 : .075;
+			view[key] += (target[key] - view[key]) * (instant ? 1 : easing);
+		}
+		scene.draw(time, view.x, view.y, view.zoom, view.night);
+	}
 	function resize() {
 		canvas.width = canvas.clientWidth;
 		canvas.height = canvas.clientHeight;
-		if (!paused && !reduced.matches) draw(time);
+		scene?.resize(quality);
+		paint();
 	}
 	function tick(now) {
-		if (now - last >= 1000 / 30) {
-			time += Math.min(now - last, 80) / 1000;
+		if (now - last >= (scene ? 1000 / 60 - 1 : 1000 / 30 - 1)) {
+			const elapsed = now - last;
+			time += Math.min(elapsed, 100) / 1000;
 			last = now;
-			draw(time);
+			if (scene && quality > .55) {
+				slowFrames = Math.max(0, slowFrames + (elapsed > 90 ? 3 : elapsed > 42 ? 1 : -1));
+				if (slowFrames > 15) {
+					quality *= elapsed > 90 ? .7 : .8;
+					scene.resize(quality);
+					slowFrames = 0;
+				}
+			}
+			paint();
 		}
 		frame = requestAnimationFrame(tick);
 	}
@@ -121,7 +159,8 @@
 		motion.setAttribute('aria-label', label);
 		motion.querySelector('use').setAttribute('href', paused ? '#play' : '#pause');
 		document.body.classList.toggle('paused', paused);
-		if (reduced.matches) ctx.clearRect(0, 0, canvas.width, canvas.height);
+		if (reduced.matches || paused) paint(true);
+		last = performance.now();
 		if (visible && !document.hidden && !paused && !reduced.matches) frame = requestAnimationFrame(tick);
 	}
 
@@ -135,25 +174,155 @@
 			{ opacity: 1, offset: .7 },
 			{ opacity: 0, transform: still ? 'none' : 'translateY(-2.4rem)' }
 		], 1150);
-		if (!still) duck.querySelector('img').animate([
+		if (scene && !still) scene.leap();
+		if (!scene && !still) duck.querySelector('img').animate([
 			{ transform: 'translateY(0)' }, { transform: 'translateY(-12px) rotate(-6deg)' },
 			{ transform: 'translateY(0)' }
 		], { duration: 420, easing: 'ease-out' });
 	});
+	function label(button, text, icon) {
+		button.title = text;
+		button.setAttribute('aria-label', text);
+		button.querySelector('use').setAttribute('href', '#' + icon);
+	}
+	function setExploring(value) {
+		exploring = value;
+		drag = null;
+		document.body.classList.toggle('exploring', value);
+		label(explore, value ? 'Return to Mallard' : 'Explore the lake', value ? 'close' : 'expand');
+		hint.hidden = night.hidden = textures.hidden = !value;
+		hint.textContent = defaultHint;
+		for (const element of document.querySelectorAll('.masthead, .hero-copy, .version, .scroll, .section, footer, .skip')) {
+			element.inert = value;
+		}
+		if (value) window.scrollTo({top: 0, behavior: 'instant'});
+		Object.assign(target, {x: 0, y: 0, zoom: value ? 1.055 : 1});
+		if (!value) {
+			moonlight = false;
+			target.night = 0;
+			label(night, 'Switch to moonlight', 'moon');
+		}
+		resize();
+		if (paused || reduced.matches) paint(true);
+	}
+	explore.addEventListener('click', () => setExploring(!exploring));
+	textures.addEventListener('click', () => pack.click());
+	pack.addEventListener('change', async () => {
+		if (!pack.files.length || !scene) return;
+		textures.disabled = true;
+		hint.textContent = 'Reading textures locally…';
+		try {
+			const count = await scene.load([...pack.files]);
+			hint.textContent = count === 1 ? '1 block texture loaded' : count + ' block textures loaded';
+			paint(true);
+		} catch (error) {
+			hint.textContent = error.message || 'Could not read this texture pack.';
+		} finally {
+			pack.value = '';
+			textures.disabled = false;
+		}
+	});
+	night.addEventListener('click', () => {
+		moonlight = !moonlight;
+		target.night = Number(moonlight);
+		label(night, moonlight ? 'Switch to sunset' : 'Switch to moonlight', moonlight ? 'sun' : 'moon');
+		if (paused || reduced.matches) paint(true);
+	});
+	function pan(x, y) {
+		target.x = Math.max(-4.8, Math.min(4.8, x));
+		target.y = Math.max(-1.35, Math.min(1.7, y));
+		if (paused || reduced.matches) paint(true);
+	}
+	hero.addEventListener('pointerdown', event => {
+		press = null;
+		if (!scene || event.button !== 0 || event.target.closest('button,a,.scene-controls,h1,p')) return;
+		press = {x:event.clientX, y:event.clientY, id:event.pointerId};
+		if (!exploring) return;
+		drag = {x: target.x, y: target.y, left: event.clientX, top: event.clientY};
+		hero.setPointerCapture(event.pointerId);
+	});
+	hero.addEventListener('pointercancel', () => { press = null; });
+	hero.addEventListener('pointerup', event => {
+		if (!scene || event.pointerId !== press?.id) return;
+		const rect = hero.getBoundingClientRect();
+		const short = Math.hypot(event.clientX-press.x, event.clientY-press.y)<7;
+		press = null;
+		if (!short) return;
+		scene.interact((event.clientX-rect.left)/rect.width, (event.clientY-rect.top)/rect.height, null, paused || reduced.matches);
+		if (paused || reduced.matches) paint(true);
+	});
+	hero.addEventListener('lostpointercapture', () => { drag = null; });
+	hero.addEventListener('pointermove', event => {
+		if (drag) {
+			pan(drag.x - 13 * (event.clientX - drag.left) / hero.clientWidth,
+				drag.y + 7 * (event.clientY - drag.top) / hero.clientHeight);
+		} else if (scene && !exploring && !paused && !reduced.matches && event.pointerType === 'mouse') {
+			pan((event.clientX / innerWidth - .5) * 1.6, (.5 - event.clientY / innerHeight) * .46);
+		}
+	});
+	hero.addEventListener('pointerleave', () => {
+		if (!exploring && scene && !paused) pan(0, 0);
+	});
+	document.addEventListener('keydown', event => {
+		if (!exploring) return;
+		if (event.key === 'Escape') {
+			setExploring(false);
+			explore.focus();
+		}
+		if (!event.repeat && ['c','s','w','f'].includes(event.key) && !event.ctrlKey && !event.metaKey) {
+			scene.interact(.5,.5, event.key, paused || reduced.matches);
+			if (paused || reduced.matches) paint(true);
+		}
+		if (!event.key.startsWith('Arrow')) return;
+		event.preventDefault();
+		if (event.key === 'ArrowLeft') pan(target.x - .55, target.y);
+		if (event.key === 'ArrowRight') pan(target.x + .55, target.y);
+		if (event.key === 'ArrowUp') pan(target.x, target.y + .25);
+		if (event.key === 'ArrowDown') pan(target.x, target.y - .25);
+	});
+	function fallback() {
+		scene = null;
+		if (exploring) setExploring(false);
+		hero.classList.remove('live');
+		explore.hidden = true;
+		duck.removeAttribute('style');
+		resize();
+	}
+	function launch() {
+		if (!window.createMallardLake || !window.WebAssembly || !world.getContext('webgl2', {powerPreference:'low-power'})) return;
+		try {
+			scene = window.createMallardLake(world, duck);
+			scene.ready.then(() => paint(true)).catch(error => console.warn('Using procedural textures.', error));
+			scene.resize(quality);
+			hero.classList.add('live');
+			explore.hidden = false;
+			resize();
+		} catch (error) {
+			console.warn('Using the illustrated lake.', error);
+			fallback();
+		}
+	}
+	world.addEventListener('webglcontextlost', event => {
+		event.preventDefault();
+		fallback();
+	});
+	world.addEventListener('webglcontextrestored', launch);
 	motion.addEventListener('click', () => { paused = !paused; update(); });
 	resize();
 	update();
+	requestAnimationFrame(() => requestAnimationFrame(launch));
 	window.addEventListener('resize', resize);
 	reduced.addEventListener('change', update);
 	if ('IntersectionObserver' in window) {
 		new IntersectionObserver(([entry]) => {
-			visible = entry.isIntersecting;
+			// The fixed navigation can cover the last sliver of the hero.
+			visible = entry.intersectionRatio >= .12;
 			update();
-		}).observe(hero);
+		}, {threshold: [.12]}).observe(hero);
 	}
 	document.addEventListener('visibilitychange', update);
 
-	// A quiet original loop. Only create audio hardware and schedule notes on opt-in.
+	// Only create audio hardware and schedule notes on opt-in.
 	if (!window.AudioContext) return;
 	let audio, master, timer, nextNote, beat;
 	const chords = [[50, 57, 61, 66], [47, 54, 62, 69], [43, 50, 59, 66], [45, 52, 61, 64]];
@@ -181,15 +350,35 @@
 			nextNote += .49;
 		}
 	}
+	function waterfall() {
+		// Filtered noise and a slow swell, panned toward the left bank.
+		const loop = audio.createBuffer(1, audio.sampleRate * 5, audio.sampleRate);
+		const samples = loop.getChannelData(0);
+		for (let i = 0; i < samples.length; i++) {
+			const swell = .8 + .16 * Math.sin(i / samples.length * Math.PI * 4);
+			samples[i] = (Math.random() - .5) * .10 * swell;
+		}
+		const source = audio.createBufferSource();
+		source.buffer = loop;
+		source.loop = true;
+		const filter = audio.createBiquadFilter();
+		filter.type = 'lowpass';
+		filter.frequency.value = 1850;
+		const pan = audio.createStereoPanner();
+		pan.pan.value = -.36;
+		source.connect(filter).connect(pan).connect(master);
+		source.start();
+	}
 	function setMusic(enabled) {
 		sound.setAttribute('aria-pressed', enabled);
-		sound.title = enabled ? 'Mute music' : 'Play music';
+		sound.title = enabled ? 'Mute lake sounds' : 'Play lake sounds';
 		sound.querySelector('use:last-child').setAttribute('href', enabled ? '#waves' : '#mute');
 		if (enabled) {
 			audio = new AudioContext();
 			audio.resume();
 			master = audio.createGain();
 			master.connect(audio.destination);
+			waterfall();
 			nextNote = audio.currentTime;
 			beat = 0;
 			schedule();
