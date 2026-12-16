@@ -24,6 +24,7 @@
   import { navigate } from '../lib/router.svelte';
   import type { IntegrationsData, MeData, Permissions, ServerRow } from '../lib/types';
   import { relativeTime } from '../lib/format';
+  import AppUpdate from './AppUpdate.svelte';
 
   let {
     me,
@@ -299,6 +300,9 @@
             </div>
           {/if}
         </section>
+        {#if me.user.superuser}
+          <AppUpdate />
+        {/if}
         <section class="section">
           <div class="section-head">
             <div>

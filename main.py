@@ -1,6 +1,14 @@
 import os
 import sys
 
+if __name__ == "__main__" and len(sys.argv) >= 3 and sys.argv[1] == "--apply-update":
+    # Portable self-update helper mode: runs from a copied executable inside
+    # app/config/update, swaps verified application files and relaunches
+    # Mallard. Exits before the normal app imports/database initialization.
+    from app.classes.mallard.updater import apply_update_helper_main
+
+    raise SystemExit(apply_update_helper_main(sys.argv[2]))
+
 # Frozen Windows/portable builds keep their profile data next to the exe.
 # Change into that directory before any app module can initialize Helpers.
 if getattr(sys, "frozen", False):

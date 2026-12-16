@@ -85,6 +85,7 @@ from app.classes.mallard.spark import (
     report_store_path,
     save_report_references,
 )
+from app.classes.mallard.updater import UpdateError, get_update_manager
 from app.classes.models.crafty_permissions import EnumPermissionsCrafty
 from app.classes.models.server_permissions import EnumPermissionsServer
 from app.classes.shared.server import SERVER_DETAIL_URL, ServerOutBuf
@@ -696,6 +697,70 @@ class MallardMeHandler(MallardApiHandler):
                 },
             },
         )
+
+
+class MallardAppUpdateStatusHandler(MallardApiHandler):
+    """Signed self-update status for the Windows portable Mallard app."""
+
+    def get(self):
+        auth_data = self.authenticate_user()
+        if not auth_data:
+            return
+        if not self.require_superuser(auth_data):
+            return
+        manager = get_update_manager()
+        manager.start_background()
+        self.finish_json(200, {"status": "ok", "data": manager.status()})
+
+
+class MallardAppUpdateCheckHandler(MallardApiHandler):
+    """Manually check the repository's latest stable GitHub release."""
+
+    async def post(self):
+        auth_data = self.authenticate_user()
+        if not auth_data:
+            return
+        if not self.require_superuser(auth_data):
+            return
+        if not self.require_session_auth(auth_data):
+            return
+        manager = get_update_manager()
+        manager.start_background()
+        data = await tornado.ioloop.IOLoop.current().run_in_executor(
+            None, manager.check
+        )
+        self.finish_json(200, {"status": "ok", "data": data})
+
+
+class MallardAppUpdateInstallHandler(MallardApiHandler):
+    """Download, verify, stage and install the verified stable update."""
+
+    def post(self):
+        auth_data = self.authenticate_user()
+        if not auth_data:
+            return
+        if not self.require_superuser(auth_data):
+            return
+        if not self.require_session_auth(auth_data):
+            return
+        manager = get_update_manager()
+        manager.start_background()
+        try:
+            port = int(self.helper.get_setting("https_port", 8443) or 8443)
+        except (TypeError, ValueError):
+            port = 8443
+        try:
+            data = manager.install_async(health_port=port)
+        except UpdateError as error:
+            return self.finish_json(
+                409,
+                {
+                    "status": "error",
+                    "error": "UPDATE_FAILED",
+                    "error_data": str(error),
+                },
+            )
+        self.finish_json(200, {"status": "ok", "data": data})
 
 
 class MallardServersOverviewHandler(MallardApiHandler):
@@ -5372,6 +5437,21 @@ def mallard_handlers(handler_args):
         (r"/mallard/.*", MallardPageHandler, handler_args),
         (r"/ws/mallard/?", MallardLogSocketHandler, handler_args),
         (r"/api/v3/mallard/me/?", MallardMeHandler, handler_args),
+        (
+            r"/api/v3/mallard/app-update/status/?",
+            MallardAppUpdateStatusHandler,
+            handler_args,
+        ),
+        (
+            r"/api/v3/mallard/app-update/check/?",
+            MallardAppUpdateCheckHandler,
+            handler_args,
+        ),
+        (
+            r"/api/v3/mallard/app-update/install/?",
+            MallardAppUpdateInstallHandler,
+            handler_args,
+        ),
         (r"/api/v3/mallard/settings/panel/?", MallardPanelSettingsHandler, handler_args),
         (r"/api/v3/mallard/access/?", MallardAccessHandler, handler_args),
         (r"/api/v3/mallard/security/?", MallardSecurityHandler, handler_args),

@@ -861,6 +861,39 @@ export interface MeData {
   can_create_server?: boolean;
 }
 
+export type AppUpdateStatusValue =
+  | 'idle'
+  | 'checking'
+  | 'up_to_date'
+  | 'available'
+  | 'downloading'
+  | 'verifying'
+  | 'restarting'
+  | 'error';
+
+export interface UpdateStatus {
+  status: AppUpdateStatusValue;
+  message: string;
+  error: string | null;
+  current_version: string;
+  latest_version: string | null;
+  update_available: boolean;
+  release_url: string;
+  releases_url: string;
+  manual_update_url: string;
+  tag: string | null;
+  asset: string | null;
+  sha256: string | null;
+  size: number | null;
+  published_at: string | null;
+  progress: number;
+  last_checked: string | null;
+  checking: boolean;
+  installing: boolean;
+  portable: boolean;
+  platform: string;
+}
+
 export interface LogLine {
   id: number;
   text: string;

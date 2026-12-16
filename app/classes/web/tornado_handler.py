@@ -162,10 +162,12 @@ class Webserver:
             from app.classes.mallard.bridge import get_bridge_provider
             from app.classes.mallard.live_cache import get_live_cache
             from app.classes.mallard.monitoring import get_collector
+            from app.classes.mallard.updater import get_update_manager
 
             get_live_cache(self.controller, self.controller.project_root)
             get_collector(self.controller, self.helper, self.controller.project_root)
             get_bridge_provider()
+            get_update_manager().start_background()
         except Exception as exc:  # pragma: no cover - defensive startup guard
             logger.debug("Mallard background services did not start yet: %s", exc)
 

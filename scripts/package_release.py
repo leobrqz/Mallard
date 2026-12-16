@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Build Mallard release archives (complete source + native Windows portable).
+"""Build Mallard release archives and signed update metadata.
 
-The script is dependency-free (Python 3.9+ stdlib only) and produces, in
-``dist/``:
+The script uses the Python standard library plus ``cryptography`` (already a
+runtime dependency) for Ed25519 manifest signing. It produces, in ``dist/``:
 
 * ``Mallard-<version>-source.zip`` — complete corresponding source for the
   GPLv3 derivative, including frontend/CLI/tray sources, tests, build scripts,
@@ -14,6 +14,12 @@ The script is dependency-free (Python 3.9+ stdlib only) and produces, in
   required. It also ships ``cli/mallard.exe`` (frozen official CLI),
   ``mallard-tray.exe``, compiled SPA, migrations, translations and seed config.
   Runtime profile data (config, DB, servers, backups, logs, secrets) is excluded.
+* ``update-manifest.json`` + ``update-manifest.sig`` — signed stable-release
+  metadata consumed by the in-app updater (Settings -> Updates). The Ed25519
+  private key lives outside the repository; override its path with
+  ``--signing-key`` or ``MALLARD_SIGNING_KEY``. Use ``--skip-update-manifest``
+  for unsigned local test builds only.
+* ``SHA256SUMS.txt`` — SHA-256 digests for the archive and update metadata.
 
 The portable archives require ``scripts/build_windows_exe.py`` to have built
 the frozen Windows executables first (plus ``cargo build --release`` in
@@ -26,16 +32,22 @@ for every member file plus declared source/portable metadata.
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import os
+import re
 import sys
 import time
 import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_VERSION = "4.11.1"
+DEFAULT_VERSION = "4.12.0"
+SIGNING_KEY_ENV = "MALLARD_SIGNING_KEY"
+DEFAULT_SIGNING_KEY = Path.home() / ".config" / "mallard" / "release-signing-key.pem"
+UPDATE_REPO = "leobrqz/Mallard"
+UPDATE_PUBLIC_KEY_FILE = ROOT / "app" / "classes" / "mallard" / "updater.py"
 UPSTREAM = {
     "project": "Crafty Controller 4",
     "url": "https://gitlab.com/crafty-controller/crafty-4",
@@ -168,6 +180,14 @@ included in this portable bundle. This is a GPLv3 derivative of Crafty
 Controller 4 v4.11.1; see LICENSE, NOTICE.md, docs\\mallard\\PROVENANCE.md and
 docs\\mallard\\THIRD-PARTY-NOTICES.md. The complete corresponding source is
 distributed alongside this bundle as Mallard-<version>-source.zip.
+
+Updates:
+  Mallard checks the latest stable GitHub release in the background and shows
+  an Updates card in Settings when a newer signed release is available.
+  Nothing is downloaded or replaced until a superuser clicks Update. Packages
+  are verified against a signed Ed25519 manifest and SHA-256 digest; only
+  application files are replaced (your app\\config profile data, worlds and
+  backups are kept), with automatic rollback if the new version fails to start.
 """
 
 
@@ -330,6 +350,12 @@ def build_notes(version: str) -> str:
         "  cd tray && cargo test && cargo build --release && cd ..\n"
         "  python scripts/package_release.py\n"
         "The resulting portable ZIP runs Mallard.exe with no Python installation.\n"
+        "Signed self-update metadata is written to dist/update-manifest.json and\n"
+        "dist/update-manifest.sig using the maintainer's offline Ed25519 key at\n"
+        "~/.config/mallard/release-signing-key.pem (or MALLARD_SIGNING_KEY). Upload\n"
+        "both files with the portable/source ZIPs and SHA256SUMS.txt to the same\n"
+        "stable GitHub release. Use --skip-update-manifest only for unsigned local\n"
+        "test builds.\n"
         "\n"
         "CLI from source: python -m pip install ./cli\n"
         "Tray build (Windows, Rust MSVC): cd tray && cargo test && cargo build --release\n"
@@ -377,6 +403,106 @@ def collect_portable_entries() -> dict[str, Path]:
     return entries
 
 
+def embedded_update_public_key() -> str:
+    text = UPDATE_PUBLIC_KEY_FILE.read_text(encoding="utf-8")
+    match = re.search(r'^PUBLIC_KEY_B64\s*=\s*"([^"]+)"', text, re.MULTILINE)
+    if not match:
+        raise RuntimeError("PUBLIC_KEY_B64 was not found in the updater module")
+    return match.group(1)
+
+
+def _path_inside(path: Path, parent: Path) -> bool:
+    try:
+        path.relative_to(parent)
+        return True
+    except ValueError:
+        return False
+
+
+def write_signed_update_metadata(
+    out_dir: Path,
+    version: str,
+    portable_zip: Path,
+    *,
+    signing_key_path: Path,
+    published_at: str | None = None,
+) -> dict:
+    key_path = Path(signing_key_path).expanduser().resolve()
+    if _path_inside(key_path, ROOT.resolve()):
+        raise ValueError(
+            "refusing to sign with a private key stored inside the repository; "
+            "keep the release signing key outside the project"
+        )
+    if not key_path.is_file():
+        raise FileNotFoundError(
+            f"release signing key not found at {key_path}. "
+            "Set MALLARD_SIGNING_KEY or --signing-key, or pass --skip-update-manifest for an unsigned local build"
+        )
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    try:
+        private_key = serialization.load_pem_private_key(
+            key_path.read_bytes(), password=None
+        )
+    except Exception as exc:
+        raise ValueError(f"could not load release signing key {key_path}: {exc}") from exc
+    if not isinstance(private_key, Ed25519PrivateKey):
+        raise ValueError("release signing key must be an unencrypted Ed25519 PKCS#8 PEM key")
+    public_b64 = base64.b64encode(
+        private_key.public_key().public_bytes(
+            serialization.Encoding.Raw, serialization.PublicFormat.Raw
+        )
+    ).decode("ascii")
+    embedded = embedded_update_public_key()
+    if public_b64 != embedded:
+        raise ValueError(
+            "release signing key does not match the public key embedded in "
+            "app/classes/mallard/updater.py"
+        )
+
+    created_at = published_at or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    tag = f"v{version}-mallard"
+    manifest = {
+        "schema": 1,
+        "product": "mallard",
+        "channel": "stable",
+        "platform": "windows-x64",
+        "version": version,
+        "tag": tag,
+        "asset": portable_zip.name,
+        "sha256": sha256_file(portable_zip),
+        "size": portable_zip.stat().st_size,
+        "published_at": created_at,
+        "release_url": f"https://github.com/{UPDATE_REPO}/releases/tag/{tag}",
+    }
+    manifest_bytes = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    signature_bytes = base64.b64encode(private_key.sign(manifest_bytes)) + b"\n"
+    manifest_path = out_dir / "update-manifest.json"
+    signature_path = out_dir / "update-manifest.sig"
+    manifest_path.write_bytes(manifest_bytes)
+    signature_path.write_bytes(signature_bytes)
+    return {
+        "path": str(manifest_path),
+        "signature_path": str(signature_path),
+        "tag": tag,
+        "asset": portable_zip.name,
+        "sha256": manifest["sha256"],
+        "size": manifest["size"],
+        "public_key_b64": embedded,
+    }
+
+
+def write_sha256sums(out_dir: Path, files: list[Path]) -> Path:
+    lines = []
+    for path in files:
+        if path.is_file():
+            lines.append(f"{sha256_file(path)} *{path.name}\n")
+    target = out_dir / "SHA256SUMS.txt"
+    target.write_text("".join(lines), encoding="utf-8")
+    return target
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version", default=DEFAULT_VERSION, help="Release version label")
@@ -386,9 +512,20 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Skip the portable bundle (e.g. before the frontend/exes are built)",
     )
+    parser.add_argument(
+        "--signing-key",
+        default=os.environ.get(SIGNING_KEY_ENV) or str(DEFAULT_SIGNING_KEY),
+        help="Path to the offline Ed25519 release signing key (outside the repository)",
+    )
+    parser.add_argument(
+        "--skip-update-manifest",
+        action="store_true",
+        help="Skip update-manifest.json/.sig signing (unsigned local test build only)",
+    )
     args = parser.parse_args(argv)
     version = args.version.strip()
     out_dir = Path(args.out_dir).resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
     results = []
 
     source_files = collect_files(SOURCE_TOP, skip_frontend_build=True)
@@ -404,6 +541,8 @@ def main(argv: list[str] | None = None) -> int:
         )
     )
 
+    update_metadata = None
+    portable_zip = out_dir / f"Mallard-{version}-portable-win64.zip"
     if not args.no_portable:
         dist_index = ROOT / "app" / "frontend" / "static" / "mallard" / "index.html"
         if not dist_index.is_file():
@@ -417,7 +556,6 @@ def main(argv: list[str] | None = None) -> int:
         except FileNotFoundError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
-        portable_zip = out_dir / f"Mallard-{version}-portable-win64.zip"
         results.append(
             build_archive(
                 portable_zip,
@@ -431,8 +569,31 @@ def main(argv: list[str] | None = None) -> int:
                 },
             )
         )
+        if not args.skip_update_manifest:
+            try:
+                update_metadata = write_signed_update_metadata(
+                    out_dir,
+                    version,
+                    portable_zip,
+                    signing_key_path=Path(args.signing_key),
+                )
+            except (ValueError, FileNotFoundError, RuntimeError) as exc:
+                print(f"error: {exc}", file=sys.stderr)
+                return 1
+        files = [source_zip, portable_zip]
+        if update_metadata is not None:
+            files.extend(
+                [
+                    out_dir / "update-manifest.json",
+                    out_dir / "update-manifest.sig",
+                ]
+            )
+        write_sha256sums(out_dir, files)
 
-    print(json.dumps({"archives": results}, indent=2))
+    payload: dict = {"archives": results}
+    if update_metadata is not None:
+        payload["update_manifest"] = update_metadata
+    print(json.dumps(payload, indent=2))
     return 0
 
 

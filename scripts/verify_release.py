@@ -4,13 +4,14 @@
 Checks performed:
 1. Archive manifests, SHA-256 digests, portable layout and absence of legacy
    UI, Python runtime/source or runtime secrets in the portable bundle.
-2. Unit tests from the complete corresponding source archive in a fresh venv.
+2. Signed update metadata validation and unit tests from the source archive.
 3. Frozen CLI (``cli/mallard.exe``) version/discovery and source CLI install.
 4. First-run frozen backend (``Mallard.exe --no-browser``) extracted to a clean
    folder with PATH restricted to Windows system directories and no Python/
-   MALLARD_* environment: SPA served, legacy routes 404, security headers,
-   cookie flags, CSRF rejection, login, native Mallard API, passkey options,
-   custom server create/delete and frozen CLI profile/login/panel settings.
+   MALLARD_* environment (auto update check disabled for determinism): SPA
+   served, legacy routes 404, security headers, cookie flags, CSRF rejection,
+   login, native Mallard API, passkey options, custom server create/delete,
+   app-update status endpoint and frozen CLI profile/login/panel settings.
    The backend process tree is terminated and port 8443 released afterwards.
 
 The portable ZIP is extracted into a reusable runtime directory
@@ -303,6 +304,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--portable", default=None)
     parser.add_argument("--source", default=None)
+    parser.add_argument("--manifest", default=None)
+    parser.add_argument("--signature", default=None)
     parser.add_argument("--python", default=sys.executable)
     parser.add_argument("--skip-tests", action="store_true")
     parser.add_argument("--keep-temp", action="store_true")
@@ -312,11 +315,15 @@ def main(argv: list[str] | None = None) -> int:
         help="Reusable extraction/run directory for Mallard.exe (stable full path keeps Windows Firewall approval between runs)",
     )
     args = parser.parse_args(argv)
-    version = "4.11.1"
+    version = "4.12.0"
     portable = Path(args.portable) if args.portable else ROOT / "dist" / f"Mallard-{version}-portable-win64.zip"
     source = Path(args.source) if args.source else ROOT / "dist" / f"Mallard-{version}-source.zip"
+    manifest_path = Path(args.manifest) if args.manifest else ROOT / "dist" / "update-manifest.json"
+    signature_path = Path(args.signature) if args.signature else ROOT / "dist" / "update-manifest.sig"
     portable = portable.resolve()
     source = source.resolve()
+    manifest_path = manifest_path.resolve()
+    signature_path = signature_path.resolve()
     runtime_dir = Path(args.runtime_dir).resolve()
 
     if not free_port(8443):
@@ -387,12 +394,15 @@ def main(argv: list[str] | None = None) -> int:
                     "tray/Cargo.toml",
                     "main.py",
                     "requirements.txt",
+                    "app/classes/mallard/updater.py",
+                    "tests/classes/mallard/test_updater.py",
                     "scripts/build_windows_exe.py",
                     "scripts/package_release.py",
                     "LICENSE",
                     "NOTICE.md",
                     "docs/mallard/PROVENANCE.md",
                     "docs/mallard/THIRD-PARTY-NOTICES.md",
+                    "docs/mallard/UPDATES.md",
                 )
             ),
         )
@@ -429,6 +439,46 @@ def main(argv: list[str] | None = None) -> int:
         check("installed runtime requirements from source archive in clean environment", pip.returncode == 0, (pip.stderr or pip.stdout)[-400:])
         if pip.returncode != 0:
             raise RuntimeError("pip install failed")
+
+        manifest_checker = (
+            "import hashlib, json, sys\n"
+            "from pathlib import Path\n"
+            "from app.classes.mallard.updater import validate_manifest\n"
+            "manifest_path, sig_path, zip_path, expected = sys.argv[1:5]\n"
+            "manifest = validate_manifest(Path(manifest_path).read_bytes(), Path(sig_path).read_bytes())\n"
+            "digest = hashlib.sha256()\n"
+            "size = 0\n"
+            "with open(zip_path, 'rb') as handle:\n"
+            "    for chunk in iter(lambda: handle.read(1024 * 1024), b''):\n"
+            "        digest.update(chunk)\n"
+            "        size += len(chunk)\n"
+            "assert manifest['version'] == expected, manifest\n"
+            "assert manifest['tag'] == f'v{expected}-mallard', manifest\n"
+            "assert manifest['asset'] == Path(zip_path).name, manifest\n"
+            "assert manifest['size'] == size, (manifest['size'], size)\n"
+            "assert manifest['sha256'] == digest.hexdigest(), manifest\n"
+            "print(manifest['tag'], manifest['sha256'])\n"
+        )
+        manifest_run = subprocess.run(
+            [
+                str(venv_python),
+                "-c",
+                manifest_checker,
+                str(manifest_path),
+                str(signature_path),
+                str(portable),
+                version,
+            ],
+            cwd=str(source_dir),
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        check(
+            "signed update manifest verifies and matches the portable archive",
+            manifest_run.returncode == 0 and version in manifest_run.stdout,
+            (manifest_run.stdout or manifest_run.stderr)[-300:],
+        )
 
         # 3. Unit tests from the complete source archive
         if not args.skip_tests:
@@ -507,6 +557,7 @@ def main(argv: list[str] | None = None) -> int:
         # 6. Frozen first-run backend on a fresh extracted profile (no Python on PATH)
         runtime_log = temp_root / "frozen-backend.log"
         backend_env = stripped_env()
+        backend_env["MALLARD_DISABLE_UPDATE_CHECK"] = "1"
         with open(runtime_log, "wb") as log_handle:
             backend_proc = subprocess.Popen(
                 [str(portable_dir / "Mallard.exe"), "--no-browser"],
@@ -601,6 +652,20 @@ def main(argv: list[str] | None = None) -> int:
                     and overview.get("data", {}).get("servers") == []
                     and overview.get("data", {}).get("can_create_server") is True,
                     status,
+                )
+                status, headers, body = https_request(
+                    "GET", "/api/v3/mallard/app-update/status/", cookie=token_cookie
+                )
+                update_payload = json.loads(body.decode("utf-8")) if body else {}
+                update_data = update_payload.get("data", {}) if isinstance(update_payload.get("data"), dict) else {}
+                check(
+                    "frozen backend serves signed app-update status",
+                    status == 200
+                    and update_payload.get("status") == "ok"
+                    and update_data.get("current_version") == version
+                    and update_data.get("portable") is True
+                    and update_data.get("status") == "idle",
+                    f"{status} {update_data.get('current_version')} portable={update_data.get('portable')}",
                 )
 
                 # Passkey options exercise bundled webauthn/cbor2 inside the frozen exe

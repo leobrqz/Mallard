@@ -1,20 +1,29 @@
 {
   "archives": [
     {
-      "path": "C:\\Users\\Conta\\OneDrive\\Documentos\\Projetos\\Mallard\\dist\\Mallard-4.11.1-source.zip",
+      "path": "C:\\Users\\Conta\\OneDrive\\Documentos\\Projetos\\Mallard\\dist\\Mallard-4.12.0-source.zip",
       "kind": "complete-corresponding-source",
-      "version": "4.11.1",
-      "bytes": 18429276,
-      "sha256": "4e7d1855935a61e7f7f3bea9e66b6332d4edc7ad5808b4cafb3eb6536c0e6c9e",
-      "file_count": 653
+      "version": "4.12.0",
+      "bytes": 18465918,
+      "sha256": "5b5bd50f6d941573f94c67a49cea836f06bed68b2b67a2390d19acc6cc74a8b3",
+      "file_count": 660
     },
     {
-      "path": "C:\\Users\\Conta\\OneDrive\\Documentos\\Projetos\\Mallard\\dist\\Mallard-4.11.1-portable-win64.zip",
+      "path": "C:\\Users\\Conta\\OneDrive\\Documentos\\Projetos\\Mallard\\dist\\Mallard-4.12.0-portable-win64.zip",
       "kind": "portable-win64",
-      "version": "4.11.1",
-      "bytes": 43463331,
-      "sha256": "09af1e2a32171117499831ee45ec2aa0813419d45eeb9bc56681a5ec02492cbc",
-      "file_count": 208
+      "version": "4.12.0",
+      "bytes": 43515474,
+      "sha256": "4826dde37a8eb6946c5b2f7489d6ab3dfc2d7e668b90693fbf95c5d1bb584dc4",
+      "file_count": 209
     }
-  ]
+  ],
+  "update_manifest": {
+    "path": "C:\\Users\\Conta\\OneDrive\\Documentos\\Projetos\\Mallard\\dist\\update-manifest.json",
+    "signature_path": "C:\\Users\\Conta\\OneDrive\\Documentos\\Projetos\\Mallard\\dist\\update-manifest.sig",
+    "tag": "v4.12.0-mallard",
+    "asset": "Mallard-4.12.0-portable-win64.zip",
+    "sha256": "4826dde37a8eb6946c5b2f7489d6ab3dfc2d7e668b90693fbf95c5d1bb584dc4",
+    "size": 43515474,
+    "public_key_b64": "dL62egQps3UsWs2s6CgcM9M9T5lmTKfQqTSFKqU0KOg="
+  }
 }

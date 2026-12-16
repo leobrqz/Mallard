@@ -1,0 +1,43 @@
+old running version 4.11.1 pids [46292, 24776]
+staged C:\Users\Conta\AppData\Local\Temp\mallard-107\portable-stage\Mallard-4.11.1-portable-win64\app\config\updates\4.12.0 version 4.12.0
+request C:\Users\Conta\AppData\Local\Temp\mallard-107\portable-stage\Mallard-4.11.1-portable-win64\app\config\update\apply-request.json {
+  "schema": 1,
+  "version": "4.12.0",
+  "tag": "v4.12.0-mallard",
+  "asset": "Mallard-4.12.0-portable-win64.zip",
+  "sha256": "4826dde37a8eb6946c5b2f7489d6ab3dfc2d7e668b90693fbf95c5d1bb584dc4",
+  "size": 43515474,
+  "stage": "app/config/updates/4.12.0",
+  "old_version": "4.11.1",
+  "args": [
+    "--no-browser"
+  ],
+  "health_port": 8443,
+  "wait_pid": 24776,
+  "requested_at": "2026-12-16T13:24:36.268929Z"
+}
+update helper new version ready: True
+helper log:
+ 
+helper events:
+ [2026-12-16T13:24:38.468262Z] Applying Mallard 4.11.1 -> 4.12.0 from C:\Users\Conta\AppData\Local\Temp\mallard-107\portable-stage\Mallard-4.11.1-portable-win64\app\config\updates\4.12.0
+[2026-12-16T13:24:38.526417Z] Files swapped; relaunching new version
+
+last-result {
+  "version": "4.12.0",
+  "previous_version": "4.11.1",
+  "status": "success",
+  "written_at": "2026-12-16T13:24:43.670922Z"
+}
+last-error (none)
+version file {
+  "major": 4,
+  "minor": 12,
+  "sub": 0
+}
+me version after update {'name': 'Mallard', 'version': '4.12.0', 'upstream': 'Crafty Controller 4'} status 200
+update status 200 {"status":"ok","data":{"status":"idle","message":"","error":null,"latest_version":null,"update_available":false,"release_url":"https://github.com/leobrqz/Mallard/releases/latest","tag":null,"asset":null,"sha256":null,"size":null,"published_at":null,"progress":0,"last_checked":null,"checking":false,"installing":false,"current_version":"4.12.0","portable":true,"releases_url":"https://github.com/leobrqz/Mallard/releases","manual_update_url":"https://github.com/leobrqz/Mallard/releases/latest","plat
+stage exists after success: False
+updates leftovers: []
+helper files after cleanup wait: []
+port free after cleanup: True

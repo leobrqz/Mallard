@@ -32,6 +32,7 @@ Run Mallard on your **Windows or Linux** host and manage your servers from a bro
 | **Alerts** | Get Discord notifications for outages, resource limits and recovery. The Paper bridge adds tick alerts. |
 | **Access** | Assign roles per server, review the audit log and sign in with passkeys or two-factor authentication. |
 | **Settings** | Configure log limits, metric retention, sign-in throttling, webhooks and scoped API keys. |
+| **Updates** | Checks stable GitHub releases in the background; superusers review a newer version and click **Update to vX.Y.Z and restart**. Signed manifest + SHA-256 verification, profile data preserved and automatic rollback on failure. |
 
 ## Quick start
 
@@ -39,7 +40,7 @@ The Windows portable runs straight from a ZIP with **no Python, pip, virtualenv 
 
 ### Windows portable
 
-Download `Mallard-4.11.1-portable-win64.zip` from the [latest release](https://github.com/leobrqz/Mallard/releases/latest) and extract it into a writable folder such as `Documents\Mallard`.
+Download `Mallard-4.12.0-portable-win64.zip` from the [latest release](https://github.com/leobrqz/Mallard/releases/latest) and extract it into a writable folder such as `Documents\Mallard`.
 
 1. Double-click `Mallard.exe`. It starts the panel and opens [https://127.0.0.1:8443/mallard/](https://127.0.0.1:8443/mallard/) in your default browser.
 2. Keep the console window open while Mallard runs. Close it or press `Ctrl+C` to stop the panel and its servers.
@@ -53,7 +54,7 @@ All profile data (configuration, databases, worlds, backups, logs and certificat
 .\cli\mallard.exe --help     # frozen official CLI, no Python needed
 ```
 
-`mallard-tray.exe` in the same folder adds an optional Windows notification-area companion.
+`mallard-tray.exe` in the same folder adds an optional Windows notification-area companion. Future updates are detected in the background and offered in **Settings → Updates**; see [signed updates](docs/mallard/UPDATES.md) for how verification and rollback work.
 
 ### Linux or Windows from source
 
@@ -116,11 +117,11 @@ python3 -m venv venv
 In the [Windows benchmark](docs/mallard/TEST-REPORT.md#performance-measurements) with Paper 1.21.4 and two players, the time from login to a usable overview dropped from **788 ms to 498 ms**. The backend used **98 MB** of memory at idle.
 
 <details>
-<summary>Test results and release checks for 4.11.1</summary>
+<summary>Test results and release checks for 4.12.0</summary>
 
-The Windows portable ZIP ships frozen `Mallard.exe` and `cli\mallard.exe` executables (built with PyInstaller in `scripts/build_windows_exe.py`), so end users need no Python installation. The release passed 253 backend tests, 370 live CLI checks and 55 frozen-portable release checks run with Python removed from `PATH`. The [test report](docs/mallard/TEST-REPORT.md) includes browser, bridge and tray results, benchmarks and raw logs.
+The Windows portable ZIP ships frozen `Mallard.exe` and `cli\mallard.exe` executables (built with PyInstaller in `scripts/build_windows_exe.py`), so end users need no Python installation. The release passed 284 backend/updater tests, 370 live CLI checks and 57 frozen-portable release checks run with Python removed from `PATH` (including signed update manifest verification and app-update status). The [test report](docs/mallard/TEST-REPORT.md) includes browser, bridge and tray results, benchmarks and raw logs.
 
-Run these commands from the repository root to build and verify both release archives.
+Run these commands from the repository root to build and verify both release archives. Signing update metadata requires the offline Ed25519 key outside the repository (`~/.config/mallard/release-signing-key.pem` or `MALLARD_SIGNING_KEY`).
 
 ```bash
 python scripts/build_windows_exe.py   # requires PyInstaller on the build host
@@ -134,4 +135,4 @@ python scripts/verify_release.py
 
 ## License and credits
 
-Mallard is a [GPL-3.0-only](LICENSE) derivative of [Crafty Controller 4](https://gitlab.com/crafty-controller/crafty-4), imported on 15 December 2026 at [v4.11.1, commit `c5c08ef`](https://gitlab.com/crafty-controller/crafty-4/-/commit/c5c08effa959d570075f951a364216ebd658ca22). Mallard replaces the web interface and adds monitoring, a CLI, a Paper plugin and a Windows tray app. See the [copyright notices](NOTICE.md), [source history](docs/mallard/PROVENANCE.md) and [third-party notices](docs/mallard/THIRD-PARTY-NOTICES.md).
+Mallard is a [GPL-3.0-only](LICENSE) derivative of [Crafty Controller 4](https://gitlab.com/crafty-controller/crafty-4), imported on 15 December 2026 at [v4.11.1, commit `c5c08ef`](https://gitlab.com/crafty-controller/crafty-4/-/commit/c5c08effa959d570075f951a364216ebd658ca22). Mallard replaces the web interface and adds monitoring, a CLI, a Paper plugin and a Windows tray app. See the [copyright notices](NOTICE.md), [source history](docs/mallard/PROVENANCE.md), [update guide](docs/mallard/UPDATES.md) and [third-party notices](docs/mallard/THIRD-PARTY-NOTICES.md).

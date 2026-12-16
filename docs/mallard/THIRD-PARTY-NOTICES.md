@@ -4,7 +4,7 @@ Mallard itself is licensed under GNU GPLv3 (`LICENSE`), as a derivative of
 Crafty Controller 4 v4.11.1 (GPLv3; see `NOTICE.md` and `PROVENANCE.md`).
 
 The Windows portable bundle and release archives include the components below.
-Versions reflect the Mallard 4.11.1 build; exact Python and npm resolution is
+Versions reflect the Mallard 4.12.0 build; exact Python and npm resolution is
 pinned by `requirements.txt`, `cli/pyproject.toml`, `mallard/frontend/package-lock.json`
 and `tray/Cargo.lock` in the complete corresponding source archive.
 
