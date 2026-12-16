@@ -4,8 +4,8 @@
       "path": "C:\\Users\\Conta\\OneDrive\\Documentos\\Projetos\\Mallard\\dist\\Mallard-4.11.1-source.zip",
       "kind": "complete-corresponding-source",
       "version": "4.11.1",
-      "bytes": 18396474,
-      "sha256": "cec4b285a92248fae9d5b49ca5c62e90997ce46a10afe9e10226c49ca1b28e8f",
+      "bytes": 18396473,
+      "sha256": "51af0717b758c40553e9a001ef57f19954f75bdcc93b5ecdfd66d6c73c3b2f17",
       "file_count": 649
     },
     {
@@ -13,7 +13,7 @@
       "kind": "portable-win64",
       "version": "4.11.1",
       "bytes": 3415181,
-      "sha256": "e231e8fbbe9fdca49a5967b0db702c512da15e4aa2828edde8f93041bc5a880f",
+      "sha256": "dc1ffd0d75a78be5e74bc422ebdeb66df5ab176a00743fe63402117ea6d9e868",
       "file_count": 369
     }
   ]

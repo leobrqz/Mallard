@@ -16,7 +16,7 @@ PASS source archive omits compiled SPA output (built from source)
 PASS created clean virtual environment
 PASS installed runtime requirements in clean environment
 PASS installed pytest in clean environment
-PASS unit test suite passes from clean source extraction :: 253 passed, 292 warnings in 11.26s
+PASS unit test suite passes from clean source extraction :: 253 passed, 292 warnings in 12.65s
 PASS installed mallard CLI from source archive
 PASS installed mallard executable runs --version :: mallard-cli 1.0.0 (schema 1.0)
 PASS CLI discovery exposes commands including new worlds actions :: count=182
@@ -32,7 +32,7 @@ PASS legacy route removed: /server/step1 :: 404
 PASS legacy route removed: /status :: 404
 PASS api/v2 status endpoint responds :: 200
 PASS first-run admin can sign in through the clean backend :: 200
-PASS session cookie is HttpOnly, Secure and SameSite=Lax :: token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyX2lkIjoxLCJpYXQiOjE3OTczOTY4ODAsIm1mYSI6ZmFsc2V9.mxnLOvcldJDrX7eFny8tys1zAv_kvtirLgdz0Q0j
+PASS session cookie is HttpOnly, Secure and SameSite=Lax :: token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyX2lkIjoxLCJpYXQiOjE3OTc0MTg4ODcsIm1mYSI6ZmFsc2V9.FI6HH20F9MpULWIe2HNMsZwep8ZnrUPFs3lJmqO1
 PASS cross-site Origin mutation is rejected :: 403
 PASS authenticated Mallard API works on clean backend :: 200
 PASS native server creation options load on clean backend :: 200
